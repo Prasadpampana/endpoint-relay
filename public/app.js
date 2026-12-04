@@ -1,6 +1,29 @@
 const find = (id) => document.getElementById(id);
 let token = '';
 let busy = false;
+let editing = null;
+function showModule() {
+  const panels = [...document.querySelectorAll('[data-module]')];
+  const selected = panels.find((panel) => '#' + panel.dataset.module === location.hash) || panels[0];
+  for (const panel of panels) panel.hidden = panel !== selected;
+  for (const link of document.querySelectorAll('nav a')) {
+    if (link.hash === '#' + selected.dataset.module) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+}
+window.addEventListener('hashchange', showModule);
+showModule();
+function filterIncidents() {
+  const needle = find('incident-search').value.trim().toLowerCase();
+  const cards = [...find('incidents').querySelectorAll('article')];
+  for (const card of cards) card.hidden = !card.textContent.toLowerCase().includes(needle);
+  find('incident-empty').hidden = !cards.length || cards.some((card) => !card.hidden);
+}
+const empty = document.createElement('p');
+empty.id = 'incident-empty';
+empty.textContent = 'No matching incidents';
+find('incidents').after(empty);
+find('incident-search').addEventListener('input', filterIncidents);
 const date = (value) => new Date(value).toLocaleString();
 function node(tag, text) {
   const result = document.createElement(tag);
@@ -31,7 +54,16 @@ function command(text, path) {
   return button(text, async () => { await api(path, 'POST'); await refresh(); });
 }
 async function refresh() {
-  const {monitors, incidents, trend} = await api('dashboard');
+  const [{monitors, incidents, trend}, events] = await Promise.all([api('dashboard'), api('activity')]);
+  find('health').replaceChildren(...monitors.map((monitor) => {
+    const card = node('article', '');
+    card.append(node('h3', monitor.name), node('p', monitor.url || 'Simulation'),
+      node('strong', monitor.enabled ? monitor.status : 'paused'),
+      node('p', monitor.checked_at ? 'Last checked ' + date(monitor.checked_at) : 'Awaiting first check'));
+    return card;
+  }));
+  find('events').replaceChildren(...(events.length ? events.map((event) =>
+    node('li', date(event.at) + ' · ' + event.monitor + ' · ' + event.event)) : [node('li', 'No activity recorded yet')]));
   find('enabled-count').textContent = monitors.filter((monitor) => monitor.enabled).length;
   find('open-count').textContent = monitors.filter((monitor) => monitor.status === 'outage').length;
   find('sample-count').textContent = trend.reduce((sum, row) => sum + row.samples, 0);
@@ -42,6 +74,13 @@ async function refresh() {
     card.append(node('h3', name), node('p', url ?? 'Simulated monitor'),
       node('p', (enabled ? status : 'paused') + ' · ' + (availability == null ? 'No samples' : availability + '% available')));
     if (enabled && url) card.append(command('Run check', path + 'run'));
+    card.append(button('Settings', () => {
+      editing = id;
+      find('settings').elements.name.value = name;
+      find('settings').elements.interval.value = monitor.interval;
+      find('edit-error').textContent = '';
+      find('editor').showModal();
+    }));
     if (enabled && !url) card.append(command('Simulate fail', path + 'fail'), command('Simulate pass', path + 'pass'));
     card.append(command(enabled ? 'Pause' : 'Resume', path + (enabled ? 'pause' : 'resume')),
       button('History', async () => {
@@ -57,11 +96,13 @@ async function refresh() {
   find('incidents').replaceChildren(...(incidents.length ? incidents.map((incident) => {
     const card = node('article', '');
     const state = incident.resolved_at ? 'Resolved' : incident.acknowledged_at ? 'Acknowledged' : 'Open';
-    card.append(node('h3', incident.name + ' · ' + state), node('p', 'Opened ' + date(incident.opened_at)));
+    card.append(node('h3', '#' + incident.id + ' · ' + incident.name + ' · ' + state), node('p', 'Opened ' + date(incident.opened_at)));
+    if (incident.acknowledged_at) card.append(node('p', 'Acknowledged ' + date(incident.acknowledged_at)));
     if (incident.resolved_at) card.append(node('p', 'Resolved ' + date(incident.resolved_at)));
     if (state === 'Open') card.append(command('Acknowledge', 'incidents/' + incident.id + '/acknowledge'));
     return card;
   }) : [node('p', 'No incidents yet')]));
+  filterIncidents();
   find('trend').replaceChildren(...(trend.length ? trend.map((row) => {
     const label = node('label', date(row.hour) + ' · ' + (row.simulated ? 'Simulation' : 'HTTPS') +
       ' · ' + row.availability + '% across ' + row.samples + ' checks');
@@ -89,6 +130,20 @@ find('add').addEventListener('submit', (event) => {
     await api('monitors', 'POST', {...input, interval: Number(input.interval)});
     event.target.reset();
     await refresh();
+  });
+});
+find('cancel').addEventListener('click', () => find('editor').close());
+find('settings').addEventListener('submit', (event) => {
+  event.preventDefault();
+  handle(async () => {
+    const fields = find('settings').elements;
+    try {
+      await api('monitors/' + editing, 'PATCH', {name:fields.name.value, interval:Number(fields.interval.value)});
+      find('editor').close();
+      await refresh();
+    } catch (error) {
+      find('edit-error').textContent = error.message;
+    }
   });
 });
 setInterval(() => { if (!find('console').hidden && !busy) handle(refresh); }, 15000);

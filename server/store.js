@@ -22,6 +22,27 @@ export function openStore(path) {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS active_incident
       ON incidents(monitor_id) WHERE resolved_at IS NULL;
+    CREATE TABLE IF NOT EXISTS activity (
+      id INTEGER PRIMARY KEY, at INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000),
+      monitor TEXT NOT NULL, event TEXT NOT NULL
+    );
+    CREATE TRIGGER IF NOT EXISTS monitor_created AFTER INSERT ON monitors BEGIN
+      INSERT INTO activity(monitor,event) VALUES(NEW.name,'Monitor created');
+    END;
+    CREATE TRIGGER IF NOT EXISTS monitor_changed AFTER UPDATE OF name,interval,enabled ON monitors
+    WHEN OLD.name != NEW.name OR OLD.interval != NEW.interval OR OLD.enabled != NEW.enabled BEGIN
+      INSERT INTO activity(monitor,event) VALUES(NEW.name, CASE
+        WHEN OLD.enabled != NEW.enabled THEN CASE NEW.enabled WHEN 1 THEN 'Monitoring resumed' ELSE 'Monitoring paused' END
+        ELSE 'Settings updated' END);
+    END;
+    CREATE TRIGGER IF NOT EXISTS incident_open AFTER INSERT ON incidents BEGIN
+      INSERT INTO activity(monitor,event) SELECT name,'Incident #' || NEW.id || ' opened' FROM monitors WHERE id=NEW.monitor_id;
+    END;
+    CREATE TRIGGER IF NOT EXISTS incident_updated AFTER UPDATE ON incidents
+    WHEN OLD.resolved_at IS NOT NEW.resolved_at OR OLD.acknowledged_at IS NOT NEW.acknowledged_at BEGIN
+      INSERT INTO activity(monitor,event) SELECT name,'Incident #' || NEW.id ||
+        CASE WHEN NEW.resolved_at IS NULL THEN ' acknowledged' ELSE ' resolved' END FROM monitors WHERE id=NEW.monitor_id;
+    END;
   `);
   db.prepare("INSERT INTO monitors(name, interval) SELECT 'Payments API demo', 60 WHERE NOT EXISTS (SELECT 1 FROM monitors)").run();
 

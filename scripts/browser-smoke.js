@@ -43,25 +43,43 @@ try {
   await page.goto(origin + '/#session=' + token);
   const click = (name) => page.getByRole('button', {name, exact:true}).click();
   const waitText = (selector, text) => page.locator(selector).filter({hasText:text}).waitFor();
-  await waitText('#monitors', 'Payments API demo');
+  const navigate = (name) => page.getByRole('link', {name,exact:true}).click();
+  await waitText('#health', 'Payments API demo');
   assert.equal(new URL(page.url()).hash, '');
+  await navigate('Monitors');
+  await click('Settings');
+  await page.getByRole('dialog').getByLabel('Name', {exact:true}).fill('Payments acceptance');
+  await click('Save settings');
+  await waitText('#monitors', 'Payments acceptance');
   for (let n = 1; n <= 4; n++) {
     await click('Simulate fail');
-    await waitText('#sample-count', String(n));
+    await page.waitForFunction((count) => document.querySelector('#sample-count').textContent === String(count), n);
   }
   assert.equal(await page.locator('#incidents article').count(), 1);
+  await navigate('Incidents');
+  await page.getByLabel('Search recent incidents').fill('unmatched');
+  await page.getByText('No matching incidents').waitFor();
+  await page.getByLabel('Search recent incidents').fill('Payments');
   await click('Acknowledge');
   await waitText('#incidents', 'Acknowledged');
+  await navigate('Monitors');
   for (let n = 5; n <= 6; n++) {
     await click('Simulate pass');
-    await waitText('#sample-count', String(n));
+    await page.waitForFunction((count) => document.querySelector('#sample-count').textContent === String(count), n);
   }
+  await navigate('Incidents');
   await waitText('#incidents', 'Resolved');
+  await navigate('Availability');
+  await waitText('#trend', 'Simulation');
+  await navigate('Activity');
+  await waitText('#events', 'resolved');
+  await navigate('Monitors');
   await click('History');
   await page.locator('#checks li').nth(5).waitFor();
   await click('Sign out');
   await page.getByLabel('Local session token').fill(token);
   await click('Sign in');
+  await navigate('Monitors');
   await waitText('#monitors', '33.33%');
   console.log('Passed startup, launcher sign-in, incident lifecycle, history and manual sign-in.');
 } finally {

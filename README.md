@@ -44,3 +44,9 @@ Run `npm test` for the unit and HTTP integration suite. The scheduled HTTPS inte
 Run `npm ci` before `node scripts/browser-smoke.js`. The browser test uses Edge on Windows and Chrome on Linux. Set `CHROMIUM_PATH` to override the executable. Windows CI builds the portable ZIP and tests the extracted launcher with its bundled runtime. The test controls browser navigation so it can verify launch-token sign-in, incident deduplication, acknowledgement, recovery, history and manual sign-in.
 
 MIT licensed.
+
+## Console modules
+
+Overview shows endpoint health and last check time. Monitors supports registration, interval and name changes, pause/resume, manual checks and history. Incidents lists the latest 100 incident records with status, acknowledgement and recovery times. Search by monitor name, incident number or status. Availability groups 24-hour samples by hour and source. Activity displays the latest 100 configuration and incident lifecycle events.
+
+Monitor settings use authenticated `PATCH /api/monitors/:id` with `name` and `interval`. The authenticated `GET /api/activity` endpoint reads persisted events. SQLite records new events in the same transaction as each change. Existing installations retain monitor and incident records when upgraded. Activity recording starts when the updated service first opens the database.

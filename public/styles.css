@@ -26,3 +26,10 @@ nav button{margin-left:auto}
 .summary{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}
 .summary strong{display:block;color:var(--accent);font-size:2rem}
 small{color:#b2c0d1}
+nav a[aria-current]{color:var(--accent);font-weight:700;border-bottom:2px solid currentColor}
+dialog{background:var(--surface);color:inherit;border:1px solid var(--line);border-radius:.65rem;width:min(30rem,90vw)}
+dialog::backdrop{background:#070d16bb}
+dialog form{display:grid}
+#events{list-style:none;padding:0}
+#events li{padding:.8rem;border-bottom:1px solid var(--line)}
+#incident-search{margin-bottom:1rem}

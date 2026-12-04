@@ -41,7 +41,10 @@ export function createApp({ token, database = ':memory:', hosts = new Set(), che
       }
       if (!timingSafeEqual(credential, hash(req.headers.authorization ?? ''))) return fail(401, 'Valid token required');
       if (method === 'GET' && path === '/api/dashboard') return send(200, dashboard());
-      if (method === 'POST' && path === '/api/monitors') {
+      if (method === 'GET' && path === '/api/activity') return send(200,
+        db.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT 100').all());
+      const settings = /^\/api\/monitors\/(\d+)$/.exec(path);
+      if ((method === 'POST' && path === '/api/monitors') || (method === 'PATCH' && settings)) {
         if (req.headers['content-type'] !== 'application/json') return fail(415, 'Use application/json');
         let raw = '';
         for await (const chunk of req) {
@@ -53,8 +56,13 @@ export function createApp({ token, database = ':memory:', hosts = new Set(), che
         const name = typeof input?.name === 'string' ? input.name.trim() : '';
         const url = parseTarget(input?.url, hosts);
         const interval = input?.interval ?? 60;
-        if (!name || name.length > 80 || !url || !Number.isInteger(interval) || interval < 30 || interval > 86400) {
+        if (!name || name.length > 80 || (!settings && !url) || !Number.isInteger(interval) || interval < 30 || interval > 86400) {
           return fail(400, 'Supply a name, authorized HTTPS URL and interval between 30 and 86400 seconds');
+        }
+        if (settings) {
+          const row = db.prepare('UPDATE monitors SET name=?, interval=? WHERE id=? RETURNING id')
+            .get(name, interval, Number(settings[1]));
+          return row ? send(200, row) : fail(404, 'Monitor missing');
         }
         return send(201, db.prepare('INSERT INTO monitors(name,url,interval) VALUES(?,?,?) RETURNING id')
           .get(name, url.href, interval));

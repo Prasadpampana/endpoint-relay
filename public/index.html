@@ -4,11 +4,12 @@
 <body><header><strong>EndpointRelay</strong><span>Monitor. Detect. Automate. Resolve.</span></header>
 <main><h1>Operations console</h1><form id="login"><label>Local session token <input name="token" type="password" required aria-describedby="token-help"></label><button>Sign in</button><small id="token-help">Use the token printed in the EndpointRelay terminal, or your configured admin token.</small></form>
 <p id="message" role="status"></p><div id="console" hidden>
-<nav aria-label="Console sections"><a href="#monitors">Monitors</a><a href="#incidents">Incidents</a><a href="#trend">Availability</a><button id="signout">Sign out</button></nav>
-<section class="summary" aria-label="Operations summary"><article><span>Enabled monitors</span><strong id="enabled-count">0</strong></article><article><span>Open incidents</span><strong id="open-count">0</strong></article><article><span>Checks in 24 hours</span><strong id="sample-count">0</strong></article></section>
-<section><h2>Monitors</h2><form id="add"><label>Name <input name="name" maxlength="80" required></label>
+<nav aria-label="Console sections"><a href="#overview">Overview</a><a href="#monitors">Monitors</a><a href="#incidents">Incidents</a><a href="#trend">Availability</a><a href="#activity">Activity</a><button id="signout">Sign out</button></nav>
+<section data-module="overview"><h2>Overview</h2><div class="summary" aria-label="Operations summary"><article><span>Enabled monitors</span><strong id="enabled-count">0</strong></article><article><span>Open incidents</span><strong id="open-count">0</strong></article><article><span>Checks in 24 hours</span><strong id="sample-count">0</strong></article></div><h3>Endpoint health</h3><div id="health" class="grid"></div></section>
+<section data-module="monitors"><h2>Monitors</h2><form id="add"><label>Name <input name="name" maxlength="80" required></label>
 <label>Authorized HTTPS URL <input name="url" type="url" placeholder="https://example.com/" required></label>
 <label>Interval (seconds) <input name="interval" type="number" min="30" max="86400" value="60" required></label><button>Add monitor</button></form>
-<div id="monitors" class="grid"></div></section><section id="history" hidden><h2>Recent checks</h2><ul id="checks"></ul></section>
-<section><h2>Incidents</h2><div id="incidents" class="grid"></div></section>
-<section><h2>Sampled availability · Last 24 hours</h2><div id="trend"></div></section></div></main></body></html>
+<div id="monitors" class="grid"></div><section id="history" hidden><h2>Recent checks</h2><ul id="checks"></ul></section></section>
+<section data-module="incidents"><h2>Incident queue</h2><label>Search recent incidents<input id="incident-search" type="search" placeholder="Monitor, incident number or status"></label><div id="incidents" class="grid"></div></section>
+<section data-module="trend"><h2>Sampled availability · Last 24 hours</h2><div id="trend"></div></section><section data-module="activity"><h2>Activity log</h2><ol id="events"></ol></section></div><dialog id="editor"><form id="settings"><h2>Monitor settings</h2><label>Name<input name="name" maxlength="80" required></label><label>Interval (seconds)<input name="interval" type="number" min="30" max="86400" required></label><button>Save settings</button><button id="cancel" type="button">Cancel</button><p id="edit-error" role="status"></p></form></dialog></main></body></html>
+
