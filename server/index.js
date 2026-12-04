@@ -109,16 +109,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const token = process.env.ADMIN_TOKEN || randomBytes(24).toString('hex');
   const hosts = new Set((process.env.MONITOR_HOSTS || 'example.com').split(',').map((host) => host.trim().toLowerCase()));
   const server = createApp({token, hosts, database: 'data/endpoint-relay.sqlite'});
+  if (process.argv.includes('--stdio-lifetime')) {
+    process.stdin.resume();
+    process.stdin.once('end', () => server.close());
+  }
   const launchBrowser = process.argv.includes('--open') && process.platform === 'win32';
   const port = Number(process.env.PORT ?? (launchBrowser ? 0 : 3000));
   server.listen(port, '127.0.0.1', () => {
     console.log('EndpointRelay at http://127.0.0.1:' + server.address().port);
     if (!process.env.ADMIN_TOKEN) console.log('Session token: ' + token);
-    if (launchBrowser) {
+    if (launchBrowser && !process.argv.includes('--no-browser')) {
       const origin = 'http://127.0.0.1:' + server.address().port;
       const url = process.env.ADMIN_TOKEN ? origin : origin + '/#session=' + token;
-      const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], {windowsHide:true, stdio:'ignore'});
+      const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Start-Process -FilePath $env:ENDPOINTRELAY_URL'], {windowsHide:true, stdio:'ignore', env:{...process.env, ENDPOINTRELAY_URL:url}});
+      child.on('exit', (code) => { if (code) console.log('Open the local address printed above to sign in.'); });
       child.on('error', () => console.log('Open the local address printed above to sign in.'));
     }
   });
 }
+

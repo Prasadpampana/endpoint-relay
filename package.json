@@ -1,1 +1,1 @@
-{"name":"endpoint-relay","version":"1.2.0","private":true,"type":"module","engines":{"node":">=24"},"scripts":{"start":"node server/index.js","test":"node --test"}}
+{"name":"endpoint-relay","version":"1.2.0","private":true,"type":"module","engines":{"node":">=24"},"scripts":{"start":"node server/index.js","test":"node --test"},"devDependencies":{"playwright-core":"1.65.2"}}

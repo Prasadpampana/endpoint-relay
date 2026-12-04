@@ -13,9 +13,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: npm ci
       - run: npm test
       - name: Browser smoke test
         if: runner.os == 'Linux'
-        env:
-          CHROMIUM_PATH: /usr/bin/google-chrome
         run: node scripts/browser-smoke.js
+      - name: Build portable Windows package
+        if: runner.os == 'Windows'
+        run: ./scripts/package-windows.ps1 -Destination EndpointRelay-Windows.zip
+      - name: Test extracted Windows app in Edge
+        if: runner.os == 'Windows'
+        run: |
+          Expand-Archive EndpointRelay-Windows.zip -DestinationPath portable
+          $env:ENDPOINTRELAY_PACKAGE = (Resolve-Path portable/EndpointRelay).Path
+          node scripts/browser-smoke.js
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: EndpointRelay-Windows
+          path: EndpointRelay-Windows.zip

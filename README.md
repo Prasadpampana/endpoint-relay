@@ -6,6 +6,8 @@ EndpointRelay monitors authorized HTTPS endpoints, opens one incident after thre
 
 ## Run locally
 
+For Windows x64, the portable ZIP includes Node.js. Extract the entire archive and double-click **Start EndpointRelay.cmd**. Keep the terminal open during monitoring. If the default browser does not open, use the address and token displayed in that terminal. Download the portable build from the Windows artifact on the corresponding successful GitHub Actions run.
+
 On Windows, extract the project folder, install Node.js 24 or later, and double-click **Start EndpointRelay.cmd**. The launcher selects an available local port and opens the console in your browser. Leave its terminal open while monitoring. With a configured admin token, enter that token at sign-in.
 
 Install Node.js 24 or later and run `npm start`. Open **http://127.0.0.1:3000** and enter the session token printed in the terminal. Set `ADMIN_TOKEN` to a secret of at least 24 characters if you need the same credential across restarts. The service listens on loopback. Set `PORT` to change the port.
@@ -39,6 +41,6 @@ Send `Authorization: Bearer <token>` with each API request.
 
 Run `npm test` for the unit and HTTP integration suite. The scheduled HTTPS integration test uses an injected probe so CI can verify the application flow without external traffic.
 
-Set `CHROMIUM_PATH` to a Chrome or Edge executable and run `node scripts/browser-smoke.js` to test sign-in, incident deduplication, acknowledgement, recovery, and analytics from the browser.
+Run `npm ci` before `node scripts/browser-smoke.js`. The browser test uses Edge on Windows and Chrome on Linux. Set `CHROMIUM_PATH` to override the executable. Windows CI builds the portable ZIP and tests the extracted launcher with its bundled runtime. The test controls browser navigation so it can verify launch-token sign-in, incident deduplication, acknowledgement, recovery, history and manual sign-in.
 
 MIT licensed.

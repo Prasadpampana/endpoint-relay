@@ -1,99 +1,75 @@
+import { chromium } from 'playwright-core';
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
-import { createApp } from '../server/index.js';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { existsSync } from 'node:fs';
 
-const browserPath = process.env.CHROMIUM_PATH;
-if (!browserPath) throw new Error('Set CHROMIUM_PATH to a Chromium or Edge executable');
-const profile = mkdtempSync(join(tmpdir(), 'endpoint-browser-'));
-const token = 'browser-testing-token-only';
-const app = createApp({token});
-app.listen(0, '127.0.0.1');
-await once(app, 'listening');
-const origin = 'http://127.0.0.1:' + app.address().port;
-const browser = spawn(browserPath, ['--headless', '--no-first-run', '--disable-gpu',
-  '--remote-debugging-port=0', '--user-data-dir=' + profile, origin], {stdio:'ignore'});
-let socket;
-let spawnError;
-browser.on('error', (error) => { spawnError = error; });
-
-async function eventually(read) {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (spawnError) throw spawnError;
-    const value = await read();
-    if (value) return value;
-    await delay(100);
-  }
-  throw new Error('Browser condition timed out');
-}
-
+const windows = process.platform === 'win32';
+const source = resolve(process.env.ENDPOINTRELAY_PACKAGE || '.');
+const folder = await mkdtemp(join(tmpdir(), 'EndpointRelay Browser Test '));
+let server;
+let browser;
 try {
-  const port = await eventually(() => {
-    try { return readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split(/\r?\n/)[0]; }
-    catch { return null; }
-  });
-  const page = await eventually(async () => {
-    const pages = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
-    return pages.find((candidate) => candidate.type === 'page' && candidate.url === origin + '/');
-  });
-  socket = new WebSocket(page.webSocketDebuggerUrl);
-  await once(socket, 'open');
-  let id = 0;
-  const pending = new Map();
-  socket.addEventListener('message', (event) => {
-    const response = JSON.parse(event.data);
-    pending.get(response.id)?.(response);
-  });
-  function call(method, params) {
-    return new Promise((resolve, reject) => {
-      const request = ++id;
-      const timeout = setTimeout(() => {
-        pending.delete(request);
-        reject(new Error(method + ' timed out'));
-      }, 5000);
-      pending.set(request, ({error, result}) => {
-        clearTimeout(timeout);
-        pending.delete(request);
-        if (error || result?.exceptionDetails) reject(new Error(method + ' failed'));
-        else resolve(result);
-      });
-      socket.send(JSON.stringify({id:request, method, params}));
-    });
+  for (const name of ['server', 'public', 'package.json', 'Start EndpointRelay.cmd', 'runtime']) {
+    if (existsSync(join(source, name))) await cp(join(source, name), join(folder, name), {recursive:true});
   }
-  const evaluate = async (expression) =>
-    (await call('Runtime.evaluate', {expression, returnByValue:true})).result.value;
-  const click = (text) => evaluate(`[...document.querySelectorAll('button')].find(button => button.textContent === ${JSON.stringify(text)}).click()`);
-  const waitFor = (selector, text) => eventually(() => evaluate(
-    `document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`));
-
-  await eventually(() => evaluate("document.readyState === 'complete' && !!document.querySelector('#login')"));
-  await evaluate(`document.querySelector('[name=token]').value = ${JSON.stringify(token)}; document.querySelector('#login').requestSubmit()`);
-  await waitFor('#monitors', 'Payments API demo');
-  for (let count = 1; count <= 4; count++) {
+  const command = windows ? 'cmd.exe' : process.execPath;
+  const args = windows ? ['/d', '/c', 'call "Start EndpointRelay.cmd" --no-browser --stdio-lifetime'] : ['server/index.js', '--stdio-lifetime'];
+  server = spawn(command, args, {cwd:folder, windowsHide:true, windowsVerbatimArguments:windows,
+    env:{...process.env, PORT:'0', ADMIN_TOKEN:''}, stdio:['pipe','pipe','inherit']});
+  const lines = createInterface({input:server.stdout});
+  let origin;
+  let token;
+  const timeout = setTimeout(() => lines.close(), 20000);
+  try {
+    for await (const line of lines) {
+      if (line.startsWith('EndpointRelay at ')) origin = line.slice(17);
+      if (line.startsWith('Session token: ')) token = line.slice(15);
+      if (origin && token) break;
+    }
+  } finally { clearTimeout(timeout); }
+  assert.ok(origin && token, 'Launcher must produce a local address and session credential');
+  console.log('Launcher ready');
+  browser = await chromium.launch({
+    executablePath:process.env.CHROMIUM_PATH || undefined,
+    channel:process.env.CHROMIUM_PATH ? undefined : windows ? 'msedge' : 'chrome',
+    args:['--no-proxy-server']
+  });
+  const page = await browser.newPage();
+  await page.goto(origin + '/#session=' + token);
+  const click = (name) => page.getByRole('button', {name, exact:true}).click();
+  const waitText = (selector, text) => page.locator(selector).filter({hasText:text}).waitFor();
+  await waitText('#monitors', 'Payments API demo');
+  assert.equal(new URL(page.url()).hash, '');
+  for (let n = 1; n <= 4; n++) {
     await click('Simulate fail');
-    await waitFor('#trend', 'across ' + count + ' checks');
+    await waitText('#sample-count', String(n));
   }
-  await waitFor('#incidents', 'Open');
-  if (await evaluate("document.querySelectorAll('#incidents article').length") !== 1) throw new Error('Duplicate incident');
+  assert.equal(await page.locator('#incidents article').count(), 1);
   await click('Acknowledge');
-  await waitFor('#incidents', 'Acknowledged');
-  for (let count = 5; count <= 6; count++) {
+  await waitText('#incidents', 'Acknowledged');
+  for (let n = 5; n <= 6; n++) {
     await click('Simulate pass');
-    await waitFor('#trend', 'across ' + count + ' checks');
+    await waitText('#sample-count', String(n));
   }
-  await waitFor('#incidents', 'Resolved');
-  await waitFor('#trend', '33.33%');
-  console.log('Browser smoke test passed');
+  await waitText('#incidents', 'Resolved');
+  await click('History');
+  await page.locator('#checks li').nth(5).waitFor();
+  await click('Sign out');
+  await page.getByLabel('Local session token').fill(token);
+  await click('Sign in');
+  await waitText('#monitors', '33.33%');
+  console.log('Passed startup, launcher sign-in, incident lifecycle, history and manual sign-in.');
 } finally {
-  socket?.close();
-  if (browser.pid && browser.exitCode === null) {
-    browser.kill();
-    await once(browser, 'exit');
+  await browser?.close();
+  if (server?.pid && server.exitCode === null) {
+    const stopped = once(server, 'exit');
+    server.stdin.end();
+    await stopped;
   }
-  await new Promise((resolve) => app.close(resolve));
-  try { rmSync(profile, {recursive:true, force:true, maxRetries:3}); }
-  catch (error) { console.warn('Could not remove temporary browser profile:', error.code); }
+  await rm(folder, {recursive:true, force:true, maxRetries:5});
 }
