@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -71,10 +72,10 @@ export function createApp({ token, database = ':memory:', hosts = new Set(), che
             db.prepare('UPDATE monitors SET enabled=? WHERE id=?').run(Number(action === 'resume'), monitor.id);
           } else if (action === 'run') {
             if (!(await run(monitor))) return fail(409, 'Check unavailable');
-          } else {
+          } else if (action === 'pass' || action === 'fail') {
             if (monitor.url || !monitor.enabled) return fail(409, 'Simulation unavailable');
             record(monitor.id, {ok: action === 'pass', latency: 0, detail: 'Simulation'});
-          }
+          } else return fail(405, 'Use GET for check history');
           return send(200, {ok:true});
         }
       }
@@ -108,8 +109,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const token = process.env.ADMIN_TOKEN || randomBytes(24).toString('hex');
   const hosts = new Set((process.env.MONITOR_HOSTS || 'example.com').split(',').map((host) => host.trim().toLowerCase()));
   const server = createApp({token, hosts, database: 'data/endpoint-relay.sqlite'});
-  server.listen(Number(process.env.PORT || 3000), '127.0.0.1', () => {
+  const launchBrowser = process.argv.includes('--open') && process.platform === 'win32';
+  const port = Number(process.env.PORT ?? (launchBrowser ? 0 : 3000));
+  server.listen(port, '127.0.0.1', () => {
     console.log('EndpointRelay at http://127.0.0.1:' + server.address().port);
     if (!process.env.ADMIN_TOKEN) console.log('Session token: ' + token);
+    if (launchBrowser) {
+      const origin = 'http://127.0.0.1:' + server.address().port;
+      const url = process.env.ADMIN_TOKEN ? origin : origin + '/#session=' + token;
+      const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], {windowsHide:true, stdio:'ignore'});
+      child.on('error', () => console.log('Open the local address printed above to sign in.'));
+    }
   });
 }

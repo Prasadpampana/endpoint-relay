@@ -6,6 +6,8 @@ EndpointRelay monitors authorized HTTPS endpoints, opens one incident after thre
 
 ## Run locally
 
+On Windows, extract the project folder, install Node.js 24 or later, and double-click **Start EndpointRelay.cmd**. The launcher selects an available local port and opens the console in your browser. Leave its terminal open while monitoring. With a configured admin token, enter that token at sign-in.
+
 Install Node.js 24 or later and run `npm start`. Open **http://127.0.0.1:3000** and enter the session token printed in the terminal. Set `ADMIN_TOKEN` to a secret of at least 24 characters if you need the same credential across restarts. The service listens on loopback. Set `PORT` to change the port.
 
 1. Click **Simulate fail** three times on the Payments API demo to open an incident. A fourth failure keeps the same active incident.

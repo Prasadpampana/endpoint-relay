@@ -25,6 +25,8 @@ test('HTTP authorization, dispatch, incident deduplication, recovery and availab
   });
   assert.match(await (await fetch(root)).text(), /EndpointRelay/);
   assert.equal((await fetch(root + '/api/dashboard')).status, 401);
+  assert.equal((await api('monitors/1/checks', 'POST')).status, 405);
+  assert.deepEqual(await (await api('monitors/1/checks')).json(), []);
   for (let attempt = 0; attempt < 4; attempt++) assert.equal((await api('monitors/1/fail', 'POST')).status, 200);
   const active = await (await api('dashboard')).json();
   assert.equal(active.incidents.length, 1);

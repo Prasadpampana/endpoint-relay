@@ -32,6 +32,9 @@ function command(text, path) {
 }
 async function refresh() {
   const {monitors, incidents, trend} = await api('dashboard');
+  find('enabled-count').textContent = monitors.filter((monitor) => monitor.enabled).length;
+  find('open-count').textContent = monitors.filter((monitor) => monitor.status === 'outage').length;
+  find('sample-count').textContent = trend.reduce((sum, row) => sum + row.samples, 0);
   find('monitors').replaceChildren(...monitors.map((monitor) => {
     const { id, name, url, enabled, status, availability } = monitor;
     const path = 'monitors/' + id + '/';
@@ -89,3 +92,11 @@ find('add').addEventListener('submit', (event) => {
   });
 });
 setInterval(() => { if (!find('console').hidden && !busy) handle(refresh); }, 15000);
+
+const launchToken = new URLSearchParams(location.hash.slice(1)).get('session');
+find('signout').addEventListener('click', () => location.replace(location.pathname));
+if (launchToken) {
+  history.replaceState(null, '', location.pathname);
+  find('login').elements.token.value = launchToken;
+  find('login').requestSubmit();
+}
