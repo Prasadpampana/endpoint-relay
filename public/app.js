@@ -2,6 +2,11 @@ const find = (id) => document.getElementById(id);
 let token = '';
 let busy = false;
 let editing = null;
+let availabilityRows = [];
+function filteredAvailability() {
+  const source = find('source-filter').value;
+  return availabilityRows.filter((row) => source === 'all' || source === (row.simulated ? 'simulation' : 'https'));
+}
 function showModule() {
   const panels = [...document.querySelectorAll('[data-module]')];
   const selected = panels.find((panel) => '#' + panel.dataset.module === location.hash) || panels[0];
@@ -54,7 +59,8 @@ function command(text, path) {
   return button(text, async () => { await api(path, 'POST'); await refresh(); });
 }
 async function refresh() {
-  const [{monitors, incidents, trend}, events] = await Promise.all([api('dashboard'), api('activity')]);
+  const [{monitors, incidents, trend, allowedHosts}, events] = await Promise.all([api('dashboard'), api('activity')]);
+  find('host-help').textContent = 'Allowed hosts: ' + (allowedHosts.join(', ') || 'none configured');
   find('health').replaceChildren(...monitors.map((monitor) => {
     const card = node('article', '');
     card.append(node('h3', monitor.name), node('p', monitor.url || 'Simulation'),
@@ -103,6 +109,12 @@ async function refresh() {
     return card;
   }) : [node('p', 'No incidents yet')]));
   filterIncidents();
+  availabilityRows = trend;
+  renderAvailability();
+}
+function renderAvailability() {
+  const trend = filteredAvailability();
+  find('export').disabled = trend.length === 0;
   find('trend').replaceChildren(...(trend.length ? trend.map((row) => {
     const label = node('label', date(row.hour) + ' · ' + (row.simulated ? 'Simulation' : 'HTTPS') +
       ' · ' + row.availability + '% across ' + row.samples + ' checks');
@@ -113,11 +125,27 @@ async function refresh() {
     return label;
   }) : [node('p', 'No samples yet')]));
 }
+find('source-filter').addEventListener('change', renderAvailability);
+find('export').addEventListener('click', () => {
+  const lines = ['hour_utc,source,samples,availability_percent'];
+  for (const row of filteredAvailability()) {
+    lines.push([new Date(row.hour).toISOString(), row.simulated ? 'simulation' : 'https',
+      row.samples, row.availability].join(','));
+  }
+  const url = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], {type:'text/csv;charset=utf-8'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'endpoint-relay-availability.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 find('login').addEventListener('submit', (event) => {
   event.preventDefault();
   handle(async () => {
     token = new FormData(event.target).get('token').trim();
+    sessionStorage.removeItem('endpoint-session');
     await refresh();
+    sessionStorage.setItem('endpoint-session', token);
     event.target.reset();
     event.target.hidden = true;
     find('console').hidden = false;
@@ -149,9 +177,13 @@ find('settings').addEventListener('submit', (event) => {
 setInterval(() => { if (!find('console').hidden && !busy) handle(refresh); }, 15000);
 
 const launchToken = new URLSearchParams(location.hash.slice(1)).get('session');
-find('signout').addEventListener('click', () => location.replace(location.pathname));
-if (launchToken) {
-  history.replaceState(null, '', location.pathname);
-  find('login').elements.token.value = launchToken;
+find('signout').addEventListener('click', () => {
+  sessionStorage.removeItem('endpoint-session');
+  location.replace(location.pathname);
+});
+const savedToken = launchToken || sessionStorage.getItem('endpoint-session');
+if (savedToken) {
+  if (launchToken) history.replaceState(null, '', location.pathname);
+  find('login').elements.token.value = savedToken;
   find('login').requestSubmit();
 }

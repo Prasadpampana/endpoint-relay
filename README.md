@@ -50,3 +50,11 @@ MIT licensed.
 Overview shows endpoint health and last check time. Monitors supports registration, interval and name changes, pause/resume, manual checks and history. Incidents lists the latest 100 incident records with status, acknowledgement and recovery times. Search by monitor name, incident number or status. Availability groups 24-hour samples by hour and source. Activity displays the latest 100 configuration and incident lifecycle events.
 
 Monitor settings use authenticated `PATCH /api/monitors/:id` with `name` and `interval`. The authenticated `GET /api/activity` endpoint reads persisted events. SQLite records new events in the same transaction as each change. Existing installations retain monitor and incident records when upgraded. Activity recording starts when the updated service first opens the database.
+
+## Windows release and reports
+
+Download the portable ZIP from [GitHub Releases](https://github.com/Prasadpampana/endpoint-relay/releases). Extract it before starting the launcher. To upgrade an existing installation, stop its running server, back up the data directory, and copy that directory into the newly extracted app before first launch. The launcher uses the SQLite file in that directory.
+
+The Monitors form displays the configured host allowlist. Under Availability, select Live HTTPS or Simulation to filter the hourly report. Export CSV downloads the filtered rows with UTC timestamps, sample counts and success percentages. Signing in keeps the dashboard available across refreshes in the same tab. Sign out clears the tab credential.
+
+The Windows and Linux browser acceptance tests exercise registration and scheduling of a live HTTPS monitor separately from the simulated incident lifecycle. A live check can record a network failure if the destination is unreachable. Simulation provides reproducible failure, deduplication and recovery checks. CI publishes a Windows ZIP after both platform jobs succeed for a new package version.

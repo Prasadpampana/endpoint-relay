@@ -71,6 +71,18 @@ try {
   await waitText('#incidents', 'Resolved');
   await navigate('Availability');
   await waitText('#trend', 'Simulation');
+  await page.getByLabel('Check source').selectOption('https');
+  await waitText('#trend', 'No samples yet');
+  assert.equal(await page.getByRole('button', {name:'Export CSV'}).isDisabled(), true);
+  await page.getByLabel('Check source').selectOption('simulation');
+  const report = page.waitForEvent('download');
+  await click('Export CSV');
+  const stream = await (await report).createReadStream();
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  assert.match(Buffer.concat(chunks).toString(), /hour_utc,source,samples,availability_percent\r?\n/);
+  await page.reload();
+  await waitText('#trend', 'Simulation');
   await navigate('Activity');
   await waitText('#events', 'resolved');
   await navigate('Monitors');
@@ -81,6 +93,21 @@ try {
   await click('Sign in');
   await navigate('Monitors');
   await waitText('#monitors', '33.33%');
+  const registration = page.locator('#add');
+  await registration.getByLabel('Name', {exact:true}).fill('Public HTTPS check');
+  await registration.getByLabel('Authorized HTTPS URL').fill('https://example.com/');
+  await click('Add monitor');
+  const live = page.locator('#monitors article').filter({hasText:'Public HTTPS check'});
+  await live.waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll('#monitors article')].some(
+    (card) => card.textContent.includes('Public HTTPS check') && card.textContent.includes('% available')),
+    undefined, {timeout:35000});
+  await live.getByRole('button', {name:'History'}).click();
+  await waitText('#history h2', 'Public HTTPS check');
+  assert.doesNotMatch(await page.locator('#checks li').first().innerText(), /Simulation|No checks yet/);
+  await navigate('Availability');
+  await page.getByLabel('Check source').selectOption('https');
+  await waitText('#trend', 'HTTPS');
   console.log('Passed startup, launcher sign-in, incident lifecycle, history and manual sign-in.');
 } finally {
   await browser?.close();

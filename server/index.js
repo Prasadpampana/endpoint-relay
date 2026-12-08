@@ -40,7 +40,7 @@ export function createApp({ token, database = ':memory:', hosts = new Set(), che
           .end(readFileSync(new URL('../public/' + file, import.meta.url)));
       }
       if (!timingSafeEqual(credential, hash(req.headers.authorization ?? ''))) return fail(401, 'Valid token required');
-      if (method === 'GET' && path === '/api/dashboard') return send(200, dashboard());
+      if (method === 'GET' && path === '/api/dashboard') return send(200, {...dashboard(), allowedHosts:[...hosts].sort()});
       if (method === 'GET' && path === '/api/activity') return send(200,
         db.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT 100').all());
       const settings = /^\/api\/monitors\/(\d+)$/.exec(path);
