@@ -77,3 +77,40 @@ h2{font-size:1.7rem;letter-spacing:-.04em;margin-bottom:1.2rem}
   #login{padding:1.25rem}
   form label{max-width:100%}
 }
+header{display:flex;align-items:center;gap:1.2rem;background:#0d2532;padding:1rem 4vw}
+.brand{display:inline-flex;align-items:center;gap:.7rem;color:white;text-decoration:none;letter-spacing:-.045em;font-size:1.42rem;font-weight:750}
+header span{margin:0;padding-left:1.1rem;border-left:1px solid #426071;color:#c4d8de}
+#sync{margin-left:auto;display:flex;align-items:center;gap:1rem}
+#sync small{color:#ccdee4}
+#sync button{background:#193d4a;color:white;border-color:#4d6974;font-size:.88rem}
+body:not(.signed-in){background:radial-gradient(ellipse at 12% 35%,#d6f5ec,transparent 50%),#f6f9fc;min-height:100vh}
+#auth-message:empty{display:none}
+#auth-message{color:#aa3030}
+#login{border-radius:1.1rem}
+#login h2{margin:0}
+#login button{min-height:46px}
+#workspace-title{font-size:1.15rem;letter-spacing:-.025em}
+#identity{padding-bottom:1rem;border-bottom:1px solid var(--line)}
+#health article{display:grid;grid-template-columns:1fr auto;gap:.4rem 1rem;align-items:start}
+#health article h3{grid-column:1;min-width:0}
+#health article strong{grid-area:1/2;padding:.17rem .6rem;background:#ecf1f6;color:#45576d;border-radius:1rem;font-size:.8rem}
+#health [data-state=healthy] strong{color:#096449;background:#d7f6e9}
+#health [data-state=outage] strong,.urgent strong{color:#ac2c39;background:#fff1f1}
+#health [data-state=degraded] strong{color:#885500;background:#fff1cf}
+#health article p,#health article small{grid-column:1/-1;margin:0;font-size:.9rem}
+.section-title,#recent li{display:flex;align-items:center;justify-content:space-between;gap:.8rem}
+.section-title{margin-top:2rem}
+.section-title h3{margin:0}
+.section-title a{color:var(--accent)}
+#recent{list-style:none;padding:0;background:white;border:1px solid var(--line);border-radius:.7rem}
+#recent li{padding:1rem;flex-wrap:wrap;overflow-wrap:anywhere}
+#recent li+li{border-top:1px solid var(--line)}
+#recent time{font-size:.85rem;color:#53677b}
+@media(max-width:760px){
+  header{flex-wrap:wrap;gap:.65rem}
+  header span{display:none}
+  #sync small{display:none}
+  #recent li{display:grid}
+  #console>section{min-width:0}
+  #login{grid-template-columns:minmax(0,1fr)}
+}

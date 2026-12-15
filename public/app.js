@@ -50,8 +50,9 @@ async function api(path, method = 'GET', data) {
 async function handle(operation) {
   if (busy) return;
   busy = true;
-  try { await operation(); find('message').textContent = ''; }
-  catch (error) { find('message').textContent = error.message; }
+  const feedback = find('entry').hidden ? find('message') : find('auth-message');
+  try { await operation(); feedback.textContent = ''; }
+  catch (error) { feedback.textContent = error.message; }
   finally { busy = false; }
 }
 function button(text, operation) {
@@ -78,17 +79,26 @@ async function refresh() {
     return row;
   }));
   find('host-help').textContent = 'Allowed hosts: ' + (allowedHosts.join(', ') || 'none configured');
+  find('updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
   find('health').replaceChildren(...monitors.map((monitor) => {
     const card = node('article', '');
+    card.dataset.state = monitor.enabled ? monitor.status : 'paused';
     card.append(node('h3', monitor.name), node('p', monitor.url || 'Simulation'),
       node('strong', monitor.enabled ? monitor.status : 'paused'),
       node('p', monitor.checked_at ? 'Last checked ' + date(monitor.checked_at) : 'Awaiting first check'));
+    card.append(node('small',monitor.availability == null ? 'No samples in 24 hours' : monitor.availability + '% available · 24h'));
     return card;
   }));
   find('events').replaceChildren(...(events.length ? events.map((event) =>
     node('li', date(event.at) + ' · ' + event.monitor + ' · ' + event.event)) : [node('li', 'No activity recorded yet')]));
   find('enabled-count').textContent = monitors.filter((monitor) => monitor.enabled).length;
   find('open-count').textContent = monitors.filter((monitor) => monitor.status === 'outage').length;
+  find('open-count').parentElement.classList.toggle('urgent', Number(find('open-count').textContent) > 0);
+  find('recent').replaceChildren(...events.slice(0,5).map(event => {
+    const item = node('li','');
+    item.append(node('strong',event.monitor),node('span',event.event),node('time',date(event.at)));
+    return item;
+  }));
   find('sample-count').textContent = trend.reduce((sum, row) => sum + row.samples, 0);
   find('monitors').replaceChildren(...monitors.map((monitor) => {
     const { id, name, url, enabled, status, availability } = monitor;
@@ -172,6 +182,7 @@ async function enter() {
   await refresh();
   find('entry').hidden = true;
   find('console').hidden = false;
+  find('sync').hidden = false;
   document.body.classList.add('signed-in');
 }
 find('mode').onchange = () => {
@@ -232,4 +243,5 @@ find('signout').onclick = () => handle(async () => {
   history.replaceState(null, '', location.pathname);
   location.reload();
 });
+find('refresh').onclick = () => handle(refresh);
 handle(enter);

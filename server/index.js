@@ -7,6 +7,7 @@ import { openStore } from './store.js';
 import { parseTarget, probe } from './probe.js';
 
 const assets = {
+  '/relay.svg': ['image/svg+xml', 'relay.svg'],
   '/': ['text/html', 'index.html'],
   '/app.js': ['text/javascript', 'app.js'],
   '/styles.css': ['text/css', 'styles.css']
