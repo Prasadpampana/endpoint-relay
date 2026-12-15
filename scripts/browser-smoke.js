@@ -55,6 +55,7 @@ try {
   const waitText = (selector, text) => page.locator(selector).filter({hasText:text}).waitFor();
   const navigate = (name) => page.getByRole('link', {name,exact:true}).click();
   await waitText('#health', 'Payments API demo');
+  assert.equal(new URL(page.url()).hash, '');
   await navigate('Billing');
   await waitText('#plan-detail','unavailable');
   await navigate('Overview');
@@ -63,7 +64,7 @@ try {
   await page.setViewportSize({width:390,height:844});
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await page.setViewportSize({width:1280,height:900});
-  assert.equal(new URL(page.url()).hash, '');
+  assert.equal(new URL(page.url()).hash, '#overview');
   await navigate('Monitors');
   await click('Pause');
   await click('Resume');
