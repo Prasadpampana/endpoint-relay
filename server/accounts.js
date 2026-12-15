@@ -1,0 +1,112 @@
+import { DatabaseSync } from 'node:sqlite';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import { join } from 'node:path';
+
+const derive = promisify(scrypt);
+const secret = () => randomBytes(32).toString('hex');
+const hash = value => createHash('sha256').update(value).digest('hex');
+
+export function accounts(directory, provision) {
+  const db = new DatabaseSync(join(directory, 'accounts.sqlite'));
+  db.exec(`
+    PRAGMA foreign_keys=ON;
+    CREATE TABLE IF NOT EXISTS teams(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, email TEXT UNIQUE, salt TEXT, digest TEXT,
+      team INTEGER NOT NULL REFERENCES teams(id), role TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY, user INTEGER REFERENCES users(id) ON DELETE CASCADE, expires INTEGER);
+    CREATE TABLE IF NOT EXISTS invites(digest TEXT PRIMARY KEY, team INTEGER REFERENCES teams(id),
+      role TEXT, expires INTEGER);
+  `);
+  for (const row of db.prepare('SELECT id FROM teams').all()) provision(row.id);
+  const attempts = new Map();
+  function identity(req) {
+    const token = /(?:^|; *)relay=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+    if (!token) return null;
+    return db.prepare(`SELECT u.id,u.team,u.role,u.email,t.name FROM users u
+      JOIN sessions s ON u.id=s.user JOIN teams t ON u.team=t.id
+      WHERE s.digest=? AND s.expires>?`).get(hash(token),Date.now());
+  }
+  async function route(req, res, send, fail, secure) {
+    const path = req.url;
+    const user = identity(req);
+    if (req.method === 'GET' && path === '/api/me') return send(200, user);
+    if (req.method === 'GET' && path === '/api/team' && user) {
+      return send(200, db.prepare('SELECT id,email,role FROM users WHERE team=? ORDER BY id').all(user.team));
+    }
+    if (req.method !== 'POST') return fail(405,'Use POST');
+    const cookie = (token, seconds) => res.setHeader('Set-Cookie',
+      'relay=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + seconds + (secure ? '; Secure' : ''));
+    if (path === '/api/logout') {
+      const token = /(?:^|; *)relay=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1];
+      if (token) db.prepare('DELETE FROM sessions WHERE digest=?').run(hash(token));
+      cookie('',0);
+      return send(200,{ok:true});
+    }
+    let raw = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req) {
+      raw += chunk;
+      if (raw.length > 4096) return fail(413,'Request too large');
+    }
+    let data;
+    try { data = JSON.parse(raw); } catch { return fail(400,'Invalid JSON'); }
+    if (!data || typeof data !== 'object') return fail(400,'Invalid request');
+    if (path === '/api/team') {
+      const owner = identity(req);
+      if (owner?.role !== 'owner') return fail(403,'Owner access required');
+      if (data.remove) {
+        const result = db.prepare("DELETE FROM users WHERE team=? AND id=? AND role!='owner'").run(owner.team,Number(data.remove));
+        return result.changes ? send(200,{ok:true}) : fail(404,'Member missing');
+      }
+      if (!['operator','viewer'].includes(data.role)) return fail(400,'Choose an operator or viewer');
+      const invite = secret();
+      db.prepare('INSERT INTO invites VALUES(?,?,?,?)').run(hash(invite),owner.team,data.role,Date.now()+86400000);
+      return send(201,{invite});
+    }
+    const email = String(data.email || '').trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254 ||
+        typeof data.password !== 'string' || data.password.length < 12 || data.password.length > 256) {
+      return fail(400,'Enter an email and a password of 12–256 characters');
+    }
+    const now = Date.now();
+    for (const [key, entry] of attempts) if (entry.until <= now) attempts.delete(key);
+    const key = req.socket.remoteAddress;
+    const entry = attempts.get(key) || {count:0,until:now+60000};
+    attempts.set(key,entry);
+    if (++entry.count > 40) return fail(429,'Try again in one minute');
+    const existing = db.prepare('SELECT * FROM users WHERE email=?').get(email);
+    const salt = existing?.salt || secret();
+    const digest = await derive(data.password,salt,64);
+    let id;
+    if (path === '/api/login') {
+      if (!existing || !timingSafeEqual(digest,Buffer.from(existing.digest,'hex'))) return fail(401,'Invalid email or password');
+      id = existing.id;
+    } else {
+      const name = String(data.workspace || '').trim();
+      const invite = data.invite && db.prepare('SELECT * FROM invites WHERE digest=? AND expires>?')
+        .get(hash(String(data.invite).trim()),Date.now());
+      if (data.invite && !invite) return fail(400,'Invitation invalid or expired');
+      if (!invite && (!name || name.length > 80)) return fail(400,'Enter a workspace name');
+      if (db.prepare('SELECT id FROM users WHERE email=?').get(email)) return fail(409,'Email already registered');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const team = invite?.team ?? db.prepare('INSERT INTO teams(name) VALUES(?)').run(name).lastInsertRowid;
+        id = db.prepare('INSERT INTO users(email,salt,digest,team,role) VALUES(?,?,?,?,?)')
+          .run(email,salt,digest.toString('hex'),team,invite?.role || 'owner').lastInsertRowid;
+        if (invite) db.prepare('DELETE FROM invites WHERE digest=?').run(invite.digest);
+        else provision(team);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    }
+    const session = secret();
+    db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
+    db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(hash(session),id,Date.now()+43200000);
+    cookie(session,43200);
+    return send(200,{ok:true});
+  }
+  return {identity,route,close:()=>db.close()};
+}

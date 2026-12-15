@@ -23,16 +23,16 @@ try {
     env:{...process.env, PORT:'0', ADMIN_TOKEN:''}, stdio:['pipe','pipe','inherit']});
   const lines = createInterface({input:server.stdout});
   let origin;
-  let token;
+  const email = 'acceptance@example.test';
+  const password = 'acceptance-password-only';
   const timeout = setTimeout(() => lines.close(), 20000);
   try {
     for await (const line of lines) {
       if (line.startsWith('EndpointRelay at ')) origin = line.slice(17);
-      if (line.startsWith('Session token: ')) token = line.slice(15);
-      if (origin && token) break;
+      if (origin) break;
     }
   } finally { clearTimeout(timeout); }
-  assert.ok(origin && token, 'Launcher must produce a local address and session credential');
+  assert.ok(origin, 'Launcher must produce a local address and session credential');
   console.log('Launcher ready');
   browser = await chromium.launch({
     executablePath:process.env.CHROMIUM_PATH || undefined,
@@ -40,7 +40,12 @@ try {
     args:['--no-proxy-server']
   });
   const page = await browser.newPage();
-  await page.goto(origin + '/#session=' + token);
+  await page.goto(origin);
+  await page.locator('#mode').selectOption('create');
+  await page.getByLabel('Workspace name').fill('Operations');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password',{exact:true}).fill(password);
+  await page.getByRole('button',{name:'Create workspace'}).click();
   const click = (name) => page.getByRole('button', {name, exact:true}).click();
   const waitText = (selector, text) => page.locator(selector).filter({hasText:text}).waitFor();
   const navigate = (name) => page.getByRole('link', {name,exact:true}).click();
@@ -88,8 +93,13 @@ try {
   await navigate('Monitors');
   await click('History');
   await page.locator('#checks li').nth(5).waitFor();
+  await navigate('Team');
+  await waitText('#members',email);
+  await click('Create invitation');
+  await waitText('#invite-result','Share privately');
   await click('Sign out');
-  await page.getByLabel('Local session token').fill(token);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password',{exact:true}).fill(password);
   await click('Sign in');
   await navigate('Monitors');
   await waitText('#monitors', '33.33%');

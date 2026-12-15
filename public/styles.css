@@ -33,3 +33,47 @@ dialog form{display:grid}
 #events{list-style:none;padding:0}
 #events li{padding:.8rem;border-bottom:1px solid var(--line)}
 #incident-search{margin-bottom:1rem}
+:root{color-scheme:light;--surface:white;--line:#dee5ed;--accent:#116c60;background:#f5f7fa;color:#172c3e;font-family:Inter,system-ui,sans-serif}
+header{background:#102938;padding:1.1rem 4vw}
+header strong{color:#8ce9cc;letter-spacing:-.04em}
+header span{display:inline;margin-left:1rem}
+main{max-width:84rem;padding:2rem 4vw}
+#entry{display:grid;grid-template-columns:1fr minmax(20rem,27rem);align-items:center;gap:6vw;min-height:68vh}
+.intro h1{font-size:clamp(2.6rem,5vw,4.8rem);line-height:1.04;letter-spacing:-.055em;max-width:12ch}
+.intro p{font-size:1.15rem;max-width:36ch;color:#53677b}
+#login{display:grid;padding:2rem;box-shadow:0 12px 40px #162a4310;gap:1rem}
+select,input{background:white;color:#193140;padding:.65rem;border:1px solid #bac8d6;border-radius:.45rem;font:inherit;min-width:0}
+button{background:#fff;color:#164b4b;font-weight:550;padding:.55rem .85rem}
+button:hover{background:#eaf7f3}
+form button:first-of-type,#export{color:white;background:#116c60}
+#message,#edit-error{color:#a12b28}
+small{color:#53677b}
+#console{display:grid;grid-template-columns:14rem minmax(0,1fr);gap:2.5rem}
+nav{display:flex;flex-direction:column;align-items:stretch;gap:.3rem;overflow-wrap:anywhere}
+nav a,nav a[aria-current]{border:0;text-decoration:none;padding:.65rem .9rem;border-radius:.45rem;color:#42566b}
+nav a[aria-current]{background:#d8f0e8;color:#115c52}
+nav small{margin-bottom:1rem}
+nav button{margin:1.5rem 0 0}
+h2{font-size:1.7rem;letter-spacing:-.04em;margin-bottom:1.2rem}
+.summary{margin-bottom:2rem}
+.summary article{border-top:3px solid #3ba58b}
+.summary strong{font-size:2.4rem}
+#health strong{color:#116c60;text-transform:capitalize}
+#health p,#monitors p{color:#53677b}
+#members article{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;margin-bottom:.5rem}
+#invite-result{overflow-wrap:anywhere}
+#events li{background:white;padding:1rem}
+#trend{margin-top:1rem}
+#export{margin-top:.75rem}
+#host-help{flex-basis:100%;order:5}
+#history{margin-top:1rem}
+@media(max-width:760px){
+  #entry,#console{grid-template-columns:minmax(0,1fr);gap:1.25rem}
+  nav{flex-direction:row;flex-wrap:wrap;align-items:center}
+  nav small{margin:0;flex-basis:100%}
+  nav button{margin:0}
+  header span{display:block;margin:0}
+  .intro h1{font-size:2.5rem}
+  #login{padding:1.25rem}
+  form label{max-width:100%}
+}

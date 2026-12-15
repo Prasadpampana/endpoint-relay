@@ -1,5 +1,5 @@
 const find = (id) => document.getElementById(id);
-let token = '';
+let viewer;
 let busy = false;
 let editing = null;
 let availabilityRows = [];
@@ -36,10 +36,14 @@ function node(tag, text) {
   return result;
 }
 async function api(path, method = 'GET', data) {
-  const headers = {Authorization: 'Bearer ' + token};
+  const headers = viewer ? {'X-Relay-User':String(viewer.id)} : {};
   if (data) headers['Content-Type'] = 'application/json';
   const response = await fetch('/api/' + path, {method, headers, body: data && JSON.stringify(data)});
   const result = await response.json();
+  if (response.status === 401 && viewer) {
+    location.reload();
+    throw new Error('Session expired');
+  }
   if (!response.ok) throw new Error(result.error);
   return result;
 }
@@ -60,6 +64,19 @@ function command(text, path) {
 }
 async function refresh() {
   const [{monitors, incidents, trend, allowedHosts}, events] = await Promise.all([api('dashboard'), api('activity')]);
+  const members = await api('team');
+  find('members').replaceChildren(...members.map(member => {
+    const row = node('article','');
+    row.append(node('strong',member.email),node('span',member.role));
+    if (viewer.role === 'owner' && member.role !== 'owner') {
+      row.append(button('Remove access', async () => {
+        if (!confirm('Remove access for ' + member.email + '?')) return;
+        await api('team','POST',{remove:member.id});
+        await refresh();
+      }));
+    }
+    return row;
+  }));
   find('host-help').textContent = 'Allowed hosts: ' + (allowedHosts.join(', ') || 'none configured');
   find('health').replaceChildren(...monitors.map((monitor) => {
     const card = node('article', '');
@@ -108,6 +125,11 @@ async function refresh() {
     if (state === 'Open') card.append(command('Acknowledge', 'incidents/' + incident.id + '/acknowledge'));
     return card;
   }) : [node('p', 'No incidents yet')]));
+  if (viewer.role === 'viewer') {
+    for (const control of document.querySelectorAll('#incidents button, #monitors button')) {
+      control.hidden = control.textContent !== 'History';
+    }
+  }
   filterIncidents();
   availabilityRows = trend;
   renderAvailability();
@@ -139,18 +161,46 @@ find('export').addEventListener('click', () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
-find('login').addEventListener('submit', (event) => {
+
+async function enter() {
+  viewer = await api('me');
+  if (!viewer) return;
+  find('identity').textContent = viewer.email + ' · ' + viewer.role;
+  find('workspace-title').textContent = viewer.name;
+  find('invite').hidden = viewer.role !== 'owner';
+  find('add').hidden = viewer.role === 'viewer';
+  await refresh();
+  find('entry').hidden = true;
+  find('console').hidden = false;
+  document.body.classList.add('signed-in');
+}
+find('mode').onchange = () => {
+  const mode = find('mode');
+  find('workspace-label').hidden = mode.value !== 'create';
+  find('invite-label').hidden = mode.value !== 'join';
+  find('submit-auth').textContent = mode.selectedOptions[0].text;
+  find('login').elements.password.autocomplete = mode.value === 'login' ? 'current-password' : 'new-password';
+};
+find('login').onsubmit = event => {
   event.preventDefault();
   handle(async () => {
-    token = new FormData(event.target).get('token').trim();
-    sessionStorage.removeItem('endpoint-session');
-    await refresh();
-    sessionStorage.setItem('endpoint-session', token);
+    const data = Object.fromEntries(new FormData(event.target));
+    const mode = find('mode').value;
+    if (mode !== 'join') delete data.invite;
+    if (mode !== 'create') delete data.workspace;
+    if (mode === 'join' && !data.invite.trim()) throw new Error('Enter your invitation code');
+    await api(mode === 'login' ? 'login' : 'register','POST',data);
     event.target.reset();
-    event.target.hidden = true;
-    find('console').hidden = false;
+    await enter();
   });
-});
+};
+find('invite').onsubmit = event => {
+  event.preventDefault();
+  handle(async () => {
+    const result = await api('team','POST',{role:event.target.elements.role.value});
+    find('invite-result').textContent = 'Share privately with the recipient · ' + result.invite;
+  });
+};
 find('add').addEventListener('submit', (event) => {
   event.preventDefault();
   handle(async () => {
@@ -176,14 +226,10 @@ find('settings').addEventListener('submit', (event) => {
 });
 setInterval(() => { if (!find('console').hidden && !busy) handle(refresh); }, 15000);
 
-const launchToken = new URLSearchParams(location.hash.slice(1)).get('session');
-find('signout').addEventListener('click', () => {
-  sessionStorage.removeItem('endpoint-session');
-  location.replace(location.pathname);
+
+find('signout').onclick = () => handle(async () => {
+  await api('logout','POST');
+  history.replaceState(null, '', location.pathname);
+  location.reload();
 });
-const savedToken = launchToken || sessionStorage.getItem('endpoint-session');
-if (savedToken) {
-  if (launchToken) history.replaceState(null, '', location.pathname);
-  find('login').elements.token.value = savedToken;
-  find('login').requestSubmit();
-}
+handle(enter);

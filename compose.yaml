@@ -1,0 +1,21 @@
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    environment:
+      PUBLIC_ORIGIN: https://${DOMAIN:?Set DOMAIN}
+      MONITOR_HOSTS: ${MONITOR_HOSTS:-example.com}
+    volumes:
+      - relay-data:/data
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+volumes:
+  relay-data:
+  certificates:

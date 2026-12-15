@@ -1,60 +1,31 @@
-# EndpointRelay
+# EndpointRelay 2.0
 
-**Monitor. Detect. Automate. Resolve.**
+Monitor. Detect. Automate. Resolve.
 
-EndpointRelay monitors authorized HTTPS endpoints, opens one incident after three consecutive failed checks, and resolves the incident after two consecutive successful checks. SQLite persists monitor state, check history, and incidents.
+A single-server, multi-tenant application for HTTPS monitoring and incident management. Each account belongs to one workspace. A separate SQLite file per workspace keeps checks, incidents, and activity isolated. The account directory stores salted scrypt hashes, expiring session digests, and single-use invitation digests.
 
-## Run locally
+## Getting started
 
-For Windows x64, the portable ZIP includes Node.js. Extract the entire archive and double-click **Start EndpointRelay.cmd**. Keep the terminal open during monitoring. If the default browser does not open, use the address and token displayed in that terminal. Download the portable build from the Windows artifact on the corresponding successful GitHub Actions run.
+Download the Windows ZIP from [Releases](https://github.com/Prasadpampana/endpoint-relay/releases), extract it, and double-click **Start EndpointRelay.cmd**. Keep the terminal open. If the browser stays closed, use the address printed there. From source, use Node.js 24+ and run `npm start` at http://127.0.0.1:3000.
 
-On Windows, extract the project folder, install Node.js 24 or later, and double-click **Start EndpointRelay.cmd**. The launcher selects an available local port and opens the console in your browser. Leave its terminal open while monitoring. With a configured admin token, enter that token at sign-in.
+Choose **Create workspace**, enter a workspace name, email and password of at least 12 characters. The creator becomes the owner. To add another person, choose Team, select their role, generate an invitation and send the code privately. Recipients select **Join with invitation** and register with the code within 24 hours. Codes are bearer secrets. The first person to redeem a code receives its role. Owners can remove access, deleting that membership and revoking its sessions. Operators manage monitors and acknowledge incidents. Viewers read dashboards, history and reports. Sessions last 12 hours.
 
-Install Node.js 24 or later and run `npm start`. Open **http://127.0.0.1:3000** and enter the session token printed in the terminal. Set `ADMIN_TOKEN` to a secret of at least 24 characters if you need the same credential across restarts. The service listens on loopback. Set `PORT` to change the port.
+## Monitor a service
 
-1. Click **Simulate fail** three times on the Payments API demo to open an incident. A fourth failure keeps the same active incident.
-2. Acknowledge the incident, then click **Simulate pass** twice to resolve it.
-3. Review check history and 24-hour sampled availability. The hourly analytics show live and simulated traffic separately.
-4. To add a live monitor, put authorized exact hostnames in the comma-separated `MONITOR_HOSTS` environment variable, launch the server, and register the endpoint in the console. The default allowed hostname is `example.com`. Click **Run check** or let the scheduler run it.
+Set MONITOR_HOSTS to a comma-separated list of exact authorized public HTTPS hostnames before launch. The default is example.com. The allowlist applies to every tenant. Only include endpoints all tenants may check. The Monitors form displays the allowlist. Register a name, URL and interval from 30 to 86400 seconds. The scheduler measures time to response headers, treats 2xx as healthy and skips redirects. Real probes use public IPv4 addresses and port 443.
 
-The SQLite database is stored in `data/`. Stop the server before backing up that directory. Availability is the percentage of samples that returned a success during the observed window.
+In Monitors, simulate four failures on the demo. The third creates an incident and the fourth keeps it open. In Incidents, acknowledge it. Two consecutive simulated passes resolve the incident. Verify the timeline in Activity and hourly sampled success percentages in Availability. Export CSV uses UTC timestamps and the selected source filter.
 
-## Architecture
+## Hosted deployment
 
-The browser console calls a REST API. The Node HTTP layer serves the UI, verifies the local bearer token, and schedules checks. The HTTPS layer evaluates the configured allowlist, rejects private and reserved IPv4 destinations, pins the DNS result, applies timeouts, and treats only HTTP 2xx responses as successful. It uses GET and does not follow redirects. The SQLite layer records each check and updates the incident and monitor state in one transaction.
+Use a single Linux host with Docker Compose and DNS pointed at the host. Set DOMAIN to your hostname without a scheme and MONITOR_HOSTS to the authorized list in a private .env file. Run `docker compose up -d --build`. Caddy terminates HTTPS on ports 80 and 443 and forwards to the internal app. The relay-data volume holds accounts and workspace files. Stop the service before making a backup of the entire volume. Restore the files together. Run only one app replica because scheduling is in process.
 
-This is a single-process portfolio application for a trusted local operator. It uses Node's built-in HTTP and SQLite modules and browser JavaScript, with zero package dependencies. The initial repository contained only a README for an earlier implementation, so this version has its own database schema and workflow.
+This version supports open registration and trusted pilot deployments. Use an access-controlled network for a private pilot. There is no email verification, password recovery, subscription billing or per-customer resource quota. Monitor disk growth because sample history is retained. The Docker service requires PUBLIC_ORIGIN to match the external HTTPS origin. Local mode binds to loopback.
 
-## API
+## Import v1.3 from source
 
-Send `Authorization: Bearer <token>` with each API request.
+Create a fresh workspace, then stop both services. Back up both data folders. Run `node scripts/import-v1.js "path/to/old/data/endpoint-relay.sqlite" owner@example.com` from the new source directory. The importer targets the named owner's empty workspace, preserves the original as .original and leaves the source intact. Restart the application. Use a separate workspace for each old installation.
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | `/api/dashboard` | Monitor status, recent incidents, and hourly availability |
-| POST | `/api/monitors` | JSON with name, URL, and optional interval in seconds |
-| GET | `/api/monitors/:id/checks` | Latest 30 check results |
-| POST | `/api/monitors/:id/run` | Run a live check |
-| POST | `/api/monitors/:id/pass`, `/api/monitors/:id/fail` | Record a simulation result |
-| POST | `/api/monitors/:id/pause`, `/api/monitors/:id/resume` | Control monitoring |
-| POST | `/api/incidents/:id/acknowledge` | Acknowledge an active incident |
+## Development
 
-Run `npm test` for the unit and HTTP integration suite. The scheduled HTTPS integration test uses an injected probe so CI can verify the application flow without external traffic.
-
-Run `npm ci` before `node scripts/browser-smoke.js`. The browser test uses Edge on Windows and Chrome on Linux. Set `CHROMIUM_PATH` to override the executable. Windows CI builds the portable ZIP and tests the extracted launcher with its bundled runtime. The test controls browser navigation so it can verify launch-token sign-in, incident deduplication, acknowledgement, recovery, history and manual sign-in.
-
-MIT licensed.
-
-## Console modules
-
-Overview shows endpoint health and last check time. Monitors supports registration, interval and name changes, pause/resume, manual checks and history. Incidents lists the latest 100 incident records with status, acknowledgement and recovery times. Search by monitor name, incident number or status. Availability groups 24-hour samples by hour and source. Activity displays the latest 100 configuration and incident lifecycle events.
-
-Monitor settings use authenticated `PATCH /api/monitors/:id` with `name` and `interval`. The authenticated `GET /api/activity` endpoint reads persisted events. SQLite records new events in the same transaction as each change. Existing installations retain monitor and incident records when upgraded. Activity recording starts when the updated service first opens the database.
-
-## Windows release and reports
-
-Download the portable ZIP from [GitHub Releases](https://github.com/Prasadpampana/endpoint-relay/releases). Extract it before starting the launcher. To upgrade an existing installation, stop its running server, back up the data directory, and copy that directory into the newly extracted app before first launch. The launcher uses the SQLite file in that directory.
-
-The Monitors form displays the configured host allowlist. Under Availability, select Live HTTPS or Simulation to filter the hourly report. Export CSV downloads the filtered rows with UTC timestamps, sample counts and success percentages. Signing in keeps the dashboard available across refreshes in the same tab. Sign out clears the tab credential.
-
-The Windows and Linux browser acceptance tests exercise registration and scheduling of a live HTTPS monitor separately from the simulated incident lifecycle. A live check can record a network failure if the destination is unreachable. Simulation provides reproducible failure, deduplication and recovery checks. CI publishes a Windows ZIP after both platform jobs succeed for a new package version.
+Run `npm ci`, `npm test` and `node scripts/browser-smoke.js`. The browser suite uses Edge on Windows or Chrome on Linux. Tests cover session handling, workspace boundaries, revocation, incident transitions, SQLite persistence, CSV reporting and scheduled probes. Server modules live under server/, browser assets under public/, and release automation under .github/workflows/. MIT licensed.
