@@ -18,7 +18,7 @@ jobs:
       - name: Validate hosted configuration and container
         if: runner.os == 'Linux'
         run: |
-          DOMAIN=relay.example.com docker compose config --quiet
+          DOMAIN=relay.example.com RESEND_API_KEY=test MAIL_FROM=test@example.com docker compose config --quiet
           docker build -t relay-check .
           docker run -d --name relay-test -p 127.0.0.1:3011:3000 -e PUBLIC_ORIGIN=https://relay.example.com relay-check
           curl --retry 5 --retry-all-errors --retry-delay 1 -fsS -H 'Host: relay.example.com' http://127.0.0.1:3011/ -o /tmp/relay.html

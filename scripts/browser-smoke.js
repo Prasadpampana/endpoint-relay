@@ -55,6 +55,9 @@ try {
   const waitText = (selector, text) => page.locator(selector).filter({hasText:text}).waitFor();
   const navigate = (name) => page.getByRole('link', {name,exact:true}).click();
   await waitText('#health', 'Payments API demo');
+  await navigate('Billing');
+  await waitText('#plan-detail','unavailable');
+  await navigate('Overview');
   await click('Refresh');
   await waitText('#recent','Monitor created');
   await page.setViewportSize({width:390,height:844});

@@ -7,16 +7,16 @@
   <div class="intro"><h1>Keep your services in view.</h1><p>Track endpoint health and manage incidents with your team.</p></div>
   <form id="login">
     <h2>Workspace access</h2><p id="auth-message" role="alert"></p>
-    <label>Action<select id="mode"><option value="login">Sign in</option><option value="create">Create workspace</option><option value="join">Join with invitation</option></select></label>
+    <label>Action<select id="mode"><option value="login">Sign in</option><option value="create">Create workspace</option><option value="join">Join with invitation</option><option value="forgot">Forgot password</option><option value="resend">Resend verification</option></select></label>
     <label id="workspace-label" hidden>Workspace name<input name="workspace" maxlength="80"></label>
     <label id="invite-label" hidden>Invitation code<input name="invite" autocomplete="off"></label>
-    <label>Email<input name="email" type="email" autocomplete="username" required></label>
-    <label>Password<input name="password" type="password" minlength="12" maxlength="256" autocomplete="current-password" required></label>
-    <small>Use at least 12 characters.</small><button id="submit-auth">Sign in</button>
+    <label id="email-label">Email<input name="email" type="email" autocomplete="username" required></label>
+    <label id="password-label">Password<input name="password" type="password" minlength="12" maxlength="256" autocomplete="current-password" required></label>
+    <small id="password-tip">Use at least 12 characters.</small><button id="submit-auth">Sign in</button>
   </form>
 </section>
 <p id="message" role="status"></p><div id="console" hidden>
-<nav aria-label="Console sections"><strong id="workspace-title"></strong><small id="identity"></small><a href="#overview">Overview</a><a href="#monitors">Monitors</a><a href="#incidents">Incidents</a><a href="#trend">Availability</a><a href="#activity">Activity</a><a href="#team">Team</a><button id="signout">Sign out</button></nav>
+<nav aria-label="Console sections"><strong id="workspace-title"></strong><small id="identity"></small><a href="#overview">Overview</a><a href="#monitors">Monitors</a><a href="#incidents">Incidents</a><a href="#trend">Availability</a><a href="#activity">Activity</a><a href="#team">Team</a><a id="billing-link" href="#billing">Billing</a><button id="signout">Sign out</button></nav>
 <section data-module="overview"><h2>Overview</h2><div class="summary" aria-label="Operations summary"><article><span>Enabled monitors</span><strong id="enabled-count">0</strong></article><article><span>Open incidents</span><strong id="open-count">0</strong></article><article><span>Checks in 24 hours</span><strong id="sample-count">0</strong></article></div><h3>Endpoint health</h3><div id="health" class="grid"></div><div class="section-title"><h3>Recent activity</h3><a href="#activity">View all activity</a></div><ul id="recent"></ul></section>
 <section data-module="monitors"><h2>Monitors</h2><form id="add"><label>Name <input name="name" maxlength="80" required></label>
 <small id="host-help"></small><label>Authorized HTTPS URL <input name="url" type="url" placeholder="https://example.com/" required></label>
@@ -28,7 +28,9 @@
 <form id="invite"><label>Access level<select name="role"><option value="viewer">Viewer</option><option value="operator">Operator</option></select></label>
 <button>Create invitation</button><small>Single use · Expires after 24 hours</small></form>
 <p id="invite-result" role="status"></p><div id="members"></div></section>
-</div><dialog id="editor"><form id="settings"><h2>Monitor settings</h2><label>Name<input name="name" maxlength="80" required></label><label>Interval (seconds)<input name="interval" type="number" min="30" max="86400" required></label><button>Save settings</button><button id="cancel" type="button">Cancel</button><p id="edit-error" role="status"></p></form></dialog></main></body></html>
+<section data-module="billing"><h2>Subscription</h2>
+<article><h3 id="plan"></h3><p id="plan-detail"></p><button id="checkout">Upgrade to Pro</button><button id="portal">Manage subscription</button><button id="billing-refresh">Update status</button></article>
+</section></div><dialog id="editor"><form id="settings"><h2>Monitor settings</h2><label>Name<input name="name" maxlength="80" required></label><label>Interval (seconds)<input name="interval" type="number" min="30" max="86400" required></label><button>Save settings</button><button id="cancel" type="button">Cancel</button><p id="edit-error" role="status"></p></form></dialog></main></body></html>
 
 
 

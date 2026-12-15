@@ -2,12 +2,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
+import { services } from './services.js';
 
 const derive = promisify(scrypt);
 const secret = () => randomBytes(32).toString('hex');
 const hash = value => createHash('sha256').update(value).digest('hex');
 
-export function accounts(directory, provision) {
+export function accounts(directory, provision, config, request) {
   const db = new DatabaseSync(join(directory, 'accounts.sqlite'));
   db.exec(`
     PRAGMA foreign_keys=ON;
@@ -18,6 +19,7 @@ export function accounts(directory, provision) {
     CREATE TABLE IF NOT EXISTS invites(digest TEXT PRIMARY KEY, team INTEGER REFERENCES teams(id),
       role TEXT, expires INTEGER);
   `);
+  const service = services(db,config,request);
   for (const row of db.prepare('SELECT id FROM teams').all()) provision(row.id);
   const attempts = new Map();
   function identity(req) {
@@ -30,7 +32,10 @@ export function accounts(directory, provision) {
   async function route(req, res, send, fail, secure) {
     const path = req.url;
     const user = identity(req);
-    if (req.method === 'GET' && path === '/api/me') return send(200, user);
+    if (req.method === 'GET' && path === '/api/me') return send(200, user && {
+      ...user, billing:service.billingEnabled, status:service.subscription(user.team)?.status || 'free',
+      verified:service.verified(user.id)
+    });
     if (req.method === 'GET' && path === '/api/team' && user) {
       return send(200, db.prepare('SELECT id,email,role FROM users WHERE team=? ORDER BY id').all(user.team));
     }
@@ -52,6 +57,7 @@ export function accounts(directory, provision) {
     let data;
     try { data = JSON.parse(raw); } catch { return fail(400,'Invalid JSON'); }
     if (!data || typeof data !== 'object') return fail(400,'Invalid request');
+    if (path === '/api/billing') return service.billing(identity(req),data.action,send,fail);
     if (path === '/api/team') {
       const owner = identity(req);
       if (owner?.role !== 'owner') return fail(403,'Owner access required');
@@ -65,16 +71,20 @@ export function accounts(directory, provision) {
       return send(201,{invite});
     }
     const email = String(data.email || '').trim().toLowerCase();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254 ||
-        typeof data.password !== 'string' || data.password.length < 12 || data.password.length > 256) {
-      return fail(400,'Enter an email and a password of 12–256 characters');
-    }
     const now = Date.now();
     for (const [key, entry] of attempts) if (entry.until <= now) attempts.delete(key);
     const key = req.socket.remoteAddress;
     const entry = attempts.get(key) || {count:0,until:now+60000};
     attempts.set(key,entry);
     if (++entry.count > 40) return fail(429,'Try again in one minute');
+    if (['/api/forgot','/api/resend','/api/verify','/api/reset'].includes(path)) {
+      return service.recovery(path,data,send,fail);
+    }
+    if (secure && !service.emailEnabled) return fail(503,'Configure a verified email sender before signing in');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254 ||
+        typeof data.password !== 'string' || data.password.length < 12 || data.password.length > 256) {
+      return fail(400,'Enter an email and a password of 12–256 characters');
+    }
     const existing = db.prepare('SELECT * FROM users WHERE email=?').get(email);
     const salt = existing?.salt || secret();
     const digest = await derive(data.password,salt,64);
@@ -82,6 +92,7 @@ export function accounts(directory, provision) {
     if (path === '/api/login') {
       if (!existing || !timingSafeEqual(digest,Buffer.from(existing.digest,'hex'))) return fail(401,'Invalid email or password');
       id = existing.id;
+      if (!db.prepare('SELECT id FROM users WHERE id=? AND digest=?').get(id,existing.digest)) return fail(401,'Sign in again');
     } else {
       const name = String(data.workspace || '').trim();
       const invite = data.invite && db.prepare('SELECT * FROM invites WHERE digest=? AND expires>?')
@@ -102,11 +113,15 @@ export function accounts(directory, provision) {
         throw error;
       }
     }
+    if (service.emailEnabled && !service.verified(id)) {
+      if (path === '/api/register') await service.issue({id,email},'verify');
+      return send(200,{pending:true});
+    }
     const session = secret();
     db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
     db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(hash(session),id,Date.now()+43200000);
     cookie(session,43200);
     return send(200,{ok:true});
   }
-  return {identity,route,close:()=>db.close()};
+  return {identity,route,service,close:()=>db.close()};
 }

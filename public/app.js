@@ -175,6 +175,7 @@ find('export').addEventListener('click', () => {
 async function enter() {
   viewer = await api('me');
   if (!viewer) return;
+  renderPlan();
   find('identity').textContent = viewer.email + ' · ' + viewer.role;
   find('workspace-title').textContent = viewer.name;
   find('invite').hidden = viewer.role !== 'owner';
@@ -185,8 +186,41 @@ async function enter() {
   find('sync').hidden = false;
   document.body.classList.add('signed-in');
 }
+
+function renderPlan() {
+  const owner = viewer.role === 'owner';
+  const paid = ['active','trialing'].includes(viewer.status);
+  find('billing-link').hidden = !owner;
+  find('plan').textContent = owner ? (paid ? 'Pro' : 'Free') + ' · ' + viewer.name : 'Owner access required';
+  find('plan-detail').textContent = !owner ? 'Contact your workspace owner.' :
+    !viewer.billing ? 'Subscription checkout is unavailable on this installation.' :
+    'Subscription status: ' + viewer.status + '. Pro includes up to 50 live monitors. Free includes 3.';
+  find('checkout').hidden = !owner || !viewer.billing || !['free','canceled','incomplete_expired'].includes(viewer.status);
+  find('portal').hidden = !owner || !viewer.billing || viewer.status === 'free';
+  find('billing-refresh').hidden = !owner || !viewer.billing;
+}
+for (const [id, action] of [['checkout','checkout'],['portal','portal'],['billing-refresh','refresh']]) {
+  find(id).onclick = () => handle(async () => {
+    const result = await api('billing','POST',{action});
+    if (result.url) location.assign(result.url);
+    else { viewer.status = result.status; renderPlan(); }
+  });
+}
+const link = new URLSearchParams(location.hash.slice(1));
+const purpose = link.has('reset') ? 'reset' : link.has('verify') ? 'verify' : null;
+if (purpose) {
+  history.replaceState(null,'',location.pathname);
+  find('mode').add(new Option(purpose === 'reset' ? 'Set new password' : 'Verify email',purpose));
+  find('mode').value = purpose;
+}
 find('mode').onchange = () => {
   const mode = find('mode');
+  const needPassword = !['forgot','resend','verify'].includes(mode.value);
+  const needEmail = !['reset','verify'].includes(mode.value);
+  find('password-label').hidden = find('password-tip').hidden = !needPassword;
+  find('email-label').hidden = !needEmail;
+  find('login').elements.email.disabled = !needEmail;
+  find('login').elements.password.disabled = !needPassword;
   find('workspace-label').hidden = mode.value !== 'create';
   find('invite-label').hidden = mode.value !== 'join';
   find('submit-auth').textContent = mode.selectedOptions[0].text;
@@ -200,7 +234,22 @@ find('login').onsubmit = event => {
     if (mode !== 'join') delete data.invite;
     if (mode !== 'create') delete data.workspace;
     if (mode === 'join' && !data.invite.trim()) throw new Error('Enter your invitation code');
-    await api(mode === 'login' ? 'login' : 'register','POST',data);
+    if (['forgot','resend','reset','verify'].includes(mode)) {
+      await api(mode,'POST',{...data,token:link.get(mode)});
+      event.target.reset();
+      find('mode').value = 'login';
+      find('mode').onchange();
+      find('notice').textContent = mode === 'reset' ? 'Password updated. Sign in again.' :
+        mode === 'verify' ? 'Email verified. Sign in to continue.' : 'If eligible, your account will receive an email. Check your inbox.';
+      return;
+    }
+    const result = await api(mode === 'login' ? 'login' : 'register','POST',data);
+    if (result.pending) {
+      find('notice').textContent = 'Verify your email before signing in. Use Resend verification if needed.';
+      find('mode').value = 'login';
+      find('mode').onchange();
+      return;
+    }
     event.target.reset();
     await enter();
   });
@@ -244,4 +293,9 @@ find('signout').onclick = () => handle(async () => {
   location.reload();
 });
 find('refresh').onclick = () => handle(refresh);
-handle(enter);
+const notice = node('p','');
+notice.id = 'notice';
+notice.setAttribute('role','status');
+find('auth-message').after(notice);
+find('mode').onchange();
+if (!purpose) handle(enter);

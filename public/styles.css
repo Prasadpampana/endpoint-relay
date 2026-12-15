@@ -114,3 +114,5 @@ body:not(.signed-in){background:radial-gradient(ellipse at 12% 35%,#d6f5ec,trans
   #console>section{min-width:0}
   #login{grid-template-columns:minmax(0,1fr)}
 }
+#notice:empty{display:none}
+#notice{color:#116c60}

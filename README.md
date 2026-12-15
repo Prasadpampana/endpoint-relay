@@ -1,4 +1,4 @@
-# EndpointRelay 2.0
+# EndpointRelay 2.2
 
 Monitor. Detect. Automate. Resolve.
 
@@ -20,7 +20,7 @@ In Monitors, simulate four failures on the demo. The third creates an incident a
 
 Use a single Linux host with Docker Compose and DNS pointed at the host. Set DOMAIN to your hostname without a scheme and MONITOR_HOSTS to the authorized list in a private .env file. Run `docker compose up -d --build`. Caddy terminates HTTPS on ports 80 and 443 and forwards to the internal app. The relay-data volume holds accounts and workspace files. Stop the service before making a backup of the entire volume. Restore the files together. Run only one app replica because scheduling is in process.
 
-This version supports open registration and trusted pilot deployments. Use an access-controlled network for a private pilot. There is no email verification, password recovery, subscription billing or per-customer resource quota. Monitor disk growth because sample history is retained. The Docker service requires PUBLIC_ORIGIN to match the external HTTPS origin. Local mode binds to loopback.
+This version supports open registration and trusted pilot deployments. Use an access-controlled network for a private pilot. Hosted accounts require verification. Configure the email and payment services below before onboarding customers. Monitor disk growth because sample history is retained. The Docker service requires PUBLIC_ORIGIN to match the external HTTPS origin. Local mode binds to loopback.
 
 ## Import v1.3 from source
 
@@ -29,3 +29,16 @@ Create a fresh workspace, then stop both services. Back up both data folders. Ru
 ## Development
 
 Run `npm ci`, `npm test` and `node scripts/browser-smoke.js`. The browser suite uses Edge on Windows or Chrome on Linux. Tests cover session handling, workspace boundaries, revocation, incident transitions, SQLite persistence, CSV reporting and scheduled probes. Server modules live under server/, browser assets under public/, and release automation under .github/workflows/. MIT licensed.
+
+
+## Account email and subscriptions
+
+The Windows launcher runs in local mode. Hosted mode requires PUBLIC_ORIGIN, RESEND_API_KEY and MAIL_FROM. Use a verified Resend sender and an HTTPS origin without a trailing slash. Keep all credentials in hosting secrets. Verification links last one hour. Password recovery links expire after 30 minutes and reset all active sessions when redeemed. Existing hosted users should use Resend verification on first login after upgrading.
+
+In Stripe, configure a recurring price and the customer portal. Set STRIPE_SECRET_KEY, STRIPE_PRICE_ID and STRIPE_WEBHOOK_SECRET on the server. Register https://your-host/api/stripe/webhook for checkout.session.completed and customer.subscription.created, updated and deleted events. Start in test mode. Owners use Billing to start Checkout, manage payments and refresh the current subscription. Webhooks reconcile the current subscription from Stripe. When billing is configured, Free permits three live monitors and Pro permits fifty. Downgrading prevents additional registrations above the limit and keeps existing monitors running. Local installations without billing have no plan limit.
+
+## Railway setup
+
+Deploy the GitHub repository using its Dockerfile. Attach a persistent volume mounted at /data, grant the container node user write access, use one replica and disable automatic sleep. Set DATA_DIR=/data. Generate a public HTTPS domain and configure PUBLIC_ORIGIN with that full origin, plus the sender and billing settings above. Set MONITOR_HOSTS to the shared allowlist of authorized endpoints. Railway supplies PORT. Use the public web URL for sign-up and the webhook. For Compose, set DOMAIN instead of PUBLIC_ORIGIN. Back up the persistent volume before upgrades.
+
+The automated provider tests use injected responses. Before accepting customers, verify email delivery from your own sender and run a sandbox checkout, cancellation and webhook delivery against the deployed hostname.

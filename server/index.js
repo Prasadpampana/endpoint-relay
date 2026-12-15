@@ -26,7 +26,7 @@ function workspace(database, hosts, check) {
     return pending;
   }
 
-  async function handle(req, send, fail) {
+  async function handle(req, send, fail, limit = Infinity) {
     const path = req.url;
     const method = req.method;
     if (method === 'GET' && path === '/api/dashboard') return send(200, {...dashboard(), allowedHosts:[...hosts].sort()});
@@ -52,6 +52,9 @@ function workspace(database, hosts, check) {
         const row = db.prepare('UPDATE monitors SET name=?, interval=? WHERE id=? RETURNING id')
           .get(name, interval, Number(settings[1]));
         return row ? send(200, row) : fail(404, 'Monitor missing');
+      }
+      if (db.prepare('SELECT COUNT(*) AS count FROM monitors WHERE url IS NOT NULL').get().count >= limit) {
+        return fail(409,'Workspace monitor limit reached. Contact your workspace owner.');
       }
       return send(201, db.prepare('INSERT INTO monitors(name,url,interval) VALUES(?,?,?) RETURNING id')
         .get(name, url.href, interval));
@@ -100,12 +103,12 @@ function workspace(database, hosts, check) {
   return {handle,close};
 }
 
-export function createApp({token, database=':memory:', directory, hosts=new Set(), check=probe, origin}) {
+export function createApp({token, database=':memory:', directory, hosts=new Set(), check=probe, origin, config={}, request}) {
   const spaces = new Map();
   function provision(id) {
     spaces.set(id,workspace(join(directory,'workspace-' + id + '.sqlite'),hosts,check));
   }
-  const users = directory ? accounts(directory,provision) : null;
+  const users = directory ? accounts(directory,provision,{...config,PUBLIC_ORIGIN:origin},request) : null;
   if (!users) {
     if (!token || token.length < 24) throw new Error('Invalid legacy credential');
     spaces.set(0,workspace(database,hosts,check));
@@ -131,19 +134,26 @@ export function createApp({token, database=':memory:', directory, hosts=new Set(
         if (!timingSafeEqual(credential,hash(req.headers.authorization || ''))) return fail(401,'Valid token required');
         return await spaces.get(0).handle(req,send,fail);
       }
+      if (path === '/api/stripe/webhook' && method === 'POST') return await users.service.webhook(req,send,fail);
       if (method !== 'GET' && req.headers.origin !== (origin || 'http://' + req.headers.host)) {
         return fail(403,'Same-origin request required');
       }
       if (req.headers['x-relay-user'] && String(users.identity(req)?.id) !== req.headers['x-relay-user']) {
         return fail(401,'Session changed');
       }
-      if (['/api/login','/api/register','/api/me','/api/logout','/api/team'].includes(path)) {
+      if (origin && users.identity(req) && !users.service.verified(users.identity(req).id) &&
+          !['/api/login','/api/logout','/api/register','/api/forgot','/api/resend','/api/reset','/api/verify'].includes(path)) {
+        return path === '/api/me' ? send(200,null) : fail(403,'Verify your email');
+      }
+      if (['/api/login','/api/register','/api/me','/api/logout','/api/team','/api/forgot','/api/resend','/api/reset','/api/verify','/api/billing'].includes(path)) {
         return await users.route(req,res,send,fail,Boolean(origin));
       }
       const user = users.identity(req);
       if (!user) return fail(401,'Sign in again');
       if (method !== 'GET' && user.role === 'viewer') return fail(403,'Read-only access');
-      return await spaces.get(user.team).handle(req,send,fail);
+      const paid = ['active','trialing'].includes(users.service.subscription(user.team)?.status);
+      const limit = users.service.billingEnabled ? (paid ? 50 : 3) : Infinity;
+      return await spaces.get(user.team).handle(req,send,fail,limit);
     } catch (error) {
       console.error(error);
       return fail(500, 'Request failed');
@@ -162,7 +172,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const origin = process.env.PUBLIC_ORIGIN;
   if (origin && (!origin.startsWith('https://') || new URL(origin).origin !== origin)) throw new Error('Use a canonical HTTPS origin');
   const hosts = new Set((process.env.MONITOR_HOSTS || 'example.com').split(',').map(host=>host.trim().toLowerCase()));
-  const server = createApp({directory,hosts,origin});
+  const server = createApp({directory,hosts,origin,config:process.env});
   if (process.argv.includes('--stdio-lifetime')) {
     process.stdin.resume();
     process.stdin.once('end', () => server.close());
