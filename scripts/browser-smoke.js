@@ -156,6 +156,7 @@ try {
     undefined, {timeout:35000});
   await live.getByRole('button', {name:'History'}).click();
   await waitText('#history h2', 'Public HTTPS check');
+  await page.locator('#checks li').first().filter({hasText:/Pass|Fail/}).waitFor();
   assert.doesNotMatch(await page.locator('#checks li').first().innerText(), /Simulation|No checks yet/);
   await live.getByRole('button',{name:'Pause'}).click();
   await live.getByRole('button',{name:'Resume'}).waitFor();

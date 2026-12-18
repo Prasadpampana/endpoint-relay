@@ -326,7 +326,7 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
   const [search, setSearch] = useState(""),
     [edit, setEdit] = useState(null),
     [history, setHistory] = useState(null),
-    [checks, setChecks] = useState([]);
+    [checks, setChecks] = useState(undefined);
   const selected = data.monitors.find((m) => m.id === history);
   useEffect(() => {
     let active = true;
@@ -453,8 +453,10 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
                 )}
                 <button
                   onClick={() => {
-                    setHistory(m.id);
-                    setChecks([]);
+                    if (history !== m.id) {
+                      setChecks(undefined);
+                      setHistory(m.id);
+                    }
                   }}
                 >
                   History
@@ -482,7 +484,8 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
         })}
         {!visible.length && <p>No matching monitors</p>}
       </div>
-      {selected && (
+      {selected && checks === undefined && <p role="status">Loading checks…</p>}
+      {selected && checks !== undefined && (
         <section className="panel" id="history">
           <div className="row">
             <h2>Recent checks · {selected.name}</h2>
