@@ -66,6 +66,12 @@ export function accounts(directory, provision, config, request) {
         return result.changes ? send(200,{ok:true}) : fail(404,'Member missing');
       }
       if (!['operator','viewer'].includes(data.role)) return fail(400,'Choose an operator or viewer');
+      if ('member' in data) {
+        if (!Number.isSafeInteger(data.member)) return fail(400,'Invalid member');
+        const updated = db.prepare("UPDATE users SET role=? WHERE team=? AND id=? AND role!='owner'")
+          .run(data.role,owner.team,data.member);
+        return updated.changes ? send(200,{ok:true}) : fail(404,'Member missing');
+      }
       const invite = secret();
       db.prepare('INSERT INTO invites VALUES(?,?,?,?)').run(hash(invite),owner.team,data.role,Date.now()+86400000);
       return send(201,{invite});

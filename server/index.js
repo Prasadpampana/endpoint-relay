@@ -33,6 +33,20 @@ function workspace(database, hosts, check) {
     if (method === 'GET' && path === '/api/activity') return send(200,
       db.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT 100').all());
     const settings = /^\/api\/monitors\/(\d+)$/.exec(path);
+    const restoring = /^\/api\/monitors\/(\d+)\/restore$/.exec(path);
+    const full = () => db.prepare('SELECT COUNT(*) AS count FROM monitors WHERE url IS NOT NULL AND archived=0').get().count >= limit;
+    if ((settings && ['GET','DELETE'].includes(method)) || (restoring && method === 'POST')) {
+      const id = Number((settings || restoring)[1]);
+      const monitor = db.prepare('SELECT * FROM monitors WHERE id=?').get(id);
+      if (!monitor || (monitor.archived && !restoring)) return fail(404,'Monitor missing');
+      if (method === 'GET') return send(200,monitor);
+      if (running.has(id)) return fail(409,'A check is running. Retry when it finishes.');
+      if (monitor.status === 'outage') return fail(409,'Recover the active incident before archiving.');
+      if (restoring && !monitor.archived) return fail(409,'Monitor is already active');
+      if (restoring && monitor.url && full()) return fail(409,'Workspace monitor limit reached');
+      db.prepare('UPDATE monitors SET archived=?,enabled=0 WHERE id=?').run(restoring ? 0 : 1,id);
+      return send(200,{id,archived:!restoring});
+    }
     if ((method === 'POST' && path === '/api/monitors') || (method === 'PATCH' && settings)) {
       if (req.headers['content-type'] !== 'application/json') return fail(415, 'Use application/json');
       let raw = '';
@@ -42,18 +56,31 @@ function workspace(database, hosts, check) {
       }
       let input;
       try { input = JSON.parse(raw); } catch { return fail(400, 'Invalid JSON'); }
-      const name = typeof input?.name === 'string' ? input.name.trim() : '';
+      const current = settings && db.prepare('SELECT * FROM monitors WHERE id=? AND archived=0').get(Number(settings[1]));
+      if (settings && !current) return fail(404,'Monitor missing');
+      if (!input || typeof input !== 'object' || !Object.keys(input).length ||
+          Object.keys(input).some(key => !['name','interval','url'].includes(key))) return fail(400,'Invalid monitor fields');
+      const name = input.name === undefined ? current?.name : typeof input.name === 'string' ? input.name.trim() : '';
       const url = parseTarget(input?.url, hosts);
-      const interval = input?.interval ?? 60;
+      const interval = input.interval === undefined ? current?.interval ?? 60 : input.interval;
       if (!name || name.length > 80 || (!settings && !url) || !Number.isInteger(interval) || interval < 30 || interval > 86400) {
         return fail(400, 'Supply a name, authorized HTTPS URL and interval between 30 and 86400 seconds');
       }
       if (settings) {
-        const row = db.prepare('UPDATE monitors SET name=?, interval=? WHERE id=? RETURNING id')
-          .get(name, interval, Number(settings[1]));
+        if ('url' in input && (!current.url || !url)) return fail(400,'Use an allowed HTTPS endpoint');
+        const target = url?.href ?? current.url;
+        if (target !== current.url && (running.has(current.id) || current.status === 'outage')) {
+          return fail(409,'Wait for the check or active incident to finish before changing the URL.');
+        }
+        const row = db.prepare(`UPDATE monitors SET name=?, interval=?, url=?,
+          checked_at=CASE WHEN url IS ? THEN checked_at END,
+          status=CASE WHEN url IS ? THEN status ELSE 'pending' END,
+          failures=CASE WHEN url IS ? THEN failures ELSE 0 END,
+          passes=CASE WHEN url IS ? THEN passes ELSE 0 END
+          WHERE id=? RETURNING id`).get(name,interval,target,target,target,target,target,current.id);
         return row ? send(200, row) : fail(404, 'Monitor missing');
       }
-      if (db.prepare('SELECT COUNT(*) AS count FROM monitors WHERE url IS NOT NULL').get().count >= limit) {
+      if (full()) {
         return fail(409,'Workspace monitor limit reached. Contact your workspace owner.');
       }
       return send(201, db.prepare('INSERT INTO monitors(name,url,interval) VALUES(?,?,?) RETURNING id')
@@ -62,7 +89,7 @@ function workspace(database, hosts, check) {
     const route = /^\/api\/monitors\/(\d+)\/(checks|run|pass|fail|pause|resume)$/.exec(path);
     if (route) {
       const [, id, action] = route;
-      const monitor = db.prepare('SELECT * FROM monitors WHERE id=?').get(Number(id));
+      const monitor = db.prepare('SELECT * FROM monitors WHERE id=? AND archived=0').get(Number(id));
       if (!monitor) return fail(404, 'Monitor missing');
       if (method === 'GET' && action === 'checks') return send(200,
         db.prepare('SELECT * FROM checks WHERE monitor_id=? ORDER BY id DESC LIMIT 30').all(monitor.id));

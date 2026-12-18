@@ -46,6 +46,20 @@ export function openStore(path) {
   `);
   db.prepare("INSERT INTO monitors(name, interval) SELECT 'Payments API demo', 60 WHERE NOT EXISTS (SELECT 1 FROM monitors)").run();
 
+  if (!db.prepare('PRAGMA table_info(monitors)').all().some(column => column.name === 'archived')) {
+    db.exec('ALTER TABLE monitors ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+  }
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS archive_event AFTER UPDATE OF archived ON monitors
+    WHEN OLD.archived != NEW.archived BEGIN
+      INSERT INTO activity(monitor,event) VALUES(NEW.name,
+        CASE NEW.archived WHEN 1 THEN 'Monitor archived' ELSE 'Monitor restored' END);
+    END;
+    CREATE TRIGGER IF NOT EXISTS target_event AFTER UPDATE OF url ON monitors
+    WHEN OLD.url IS NOT NEW.url BEGIN
+      INSERT INTO activity(monitor,event) VALUES(NEW.name,'Endpoint URL updated');
+    END;
+  `);
   function record(id, result, at = Date.now()) {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -77,9 +91,10 @@ export function openStore(path) {
   function dashboard(now = Date.now()) {
     const since = now - 86400000;
     return {
+      archived: db.prepare('SELECT * FROM monitors WHERE archived=1 ORDER BY id DESC').all(),
       monitors: db.prepare(`
         SELECT m.*, (SELECT ROUND(100 * AVG(ok), 2) FROM checks WHERE monitor_id = m.id AND at >= ?) AS availability
-        FROM monitors m ORDER BY id
+        FROM monitors m WHERE archived=0 ORDER BY id
       `).all(since),
       incidents: db.prepare(`
         SELECT i.*, m.name FROM incidents i JOIN monitors m ON m.id = i.monitor_id

@@ -3,6 +3,43 @@ let viewer;
 let busy = false;
 let editing = null;
 let availabilityRows = [];
+let selectedHistory;
+let toastTimer;
+function notify(text) {
+  clearTimeout(toastTimer);
+  find('success').textContent = text;
+  find('success').hidden = false;
+  toastTimer = setTimeout(() => { find('success').hidden = true; }, 3500);
+}
+function filterMonitors() {
+  const term = find('monitor-search').value.trim().toLowerCase();
+  const cards = [...find('monitors').children];
+  for (const card of cards) card.hidden = !card.dataset.search.includes(term);
+  find('no-monitors').hidden = cards.some(card => !card.hidden);
+}
+find('monitor-search').oninput = filterMonitors;
+find('close-history').onclick = () => {
+  selectedHistory = null;
+  find('history').hidden = true;
+};
+function renderTimeline(rows) {
+  const hour = 3600000;
+  const latest = Math.floor(Date.now()/hour)*hour;
+  const columns = [];
+  for (let index=24; index>=0; index--) {
+    const at = latest-index*hour;
+    const samples = rows.filter(row => row.hour === at);
+    const block = node('div','');
+    block.dataset.state = !samples.length ? 'empty' : samples.some(row => row.availability < 100) ? 'fail' : 'pass';
+    block.title = date(at) + ' · ' + (samples.map(row =>
+      (row.simulated ? 'Demo ' : 'HTTPS ') + row.availability + '% (' + row.samples + ')').join(' · ') || 'No samples');
+    block.setAttribute('aria-label',block.title);
+    block.setAttribute('role','img');
+    columns.push(block);
+  }
+  find('timeline').replaceChildren(...columns);
+  find('timeline-summary').textContent = rows.length ? 'Green · All passed     Amber · Failures     Gray · No checks' : 'No checks yet. Run a check from Monitors to start tracking availability.';
+}
 function filteredAvailability() {
   const source = find('source-filter').value;
   return availabilityRows.filter((row) => source === 'all' || source === (row.simulated ? 'simulation' : 'https'));
@@ -64,12 +101,20 @@ function command(text, path) {
   return button(text, async () => { await api(path, 'POST'); await refresh(); });
 }
 async function refresh() {
-  const [{monitors, incidents, trend, allowedHosts}, events] = await Promise.all([api('dashboard'), api('activity')]);
-  const members = await api('team');
+  const [{monitors, archived, incidents, trend, allowedHosts}, events, members] = await Promise.all([api('dashboard'), api('activity'),api('team')]);
+  const current = members.find(member => member.id === viewer.id);
+  if (current?.role !== viewer.role) return location.reload();
+  renderTimeline(trend);
   find('members').replaceChildren(...members.map(member => {
     const row = node('article','');
     row.append(node('strong',member.email),node('span',member.role));
     if (viewer.role === 'owner' && member.role !== 'owner') {
+      const role = member.role === 'operator' ? 'viewer' : 'operator';
+      row.append(button('Make ' + role, async () => {
+        await api('team','POST',{member:member.id,role});
+        await refresh();
+        notify('Member access updated');
+      }));
       row.append(button('Remove access', async () => {
         if (!confirm('Remove access for ' + member.email + '?')) return;
         await api('team','POST',{remove:member.id});
@@ -92,6 +137,7 @@ async function refresh() {
   find('events').replaceChildren(...(events.length ? events.map((event) =>
     node('li', date(event.at) + ' · ' + event.monitor + ' · ' + event.event)) : [node('li', 'No activity recorded yet')]));
   find('enabled-count').textContent = monitors.filter((monitor) => monitor.enabled).length;
+  if (!monitors.length) find('health').append(node('p','No active monitors. Add or restore a monitor to see its health.'));
   find('open-count').textContent = monitors.filter((monitor) => monitor.status === 'outage').length;
   find('open-count').parentElement.classList.toggle('urgent', Number(find('open-count').textContent) > 0);
   find('recent').replaceChildren(...events.slice(0,5).map(event => {
@@ -104,11 +150,15 @@ async function refresh() {
     const { id, name, url, enabled, status, availability } = monitor;
     const path = 'monitors/' + id + '/';
     const card = node('article', '');
+    card.dataset.search = (name + ' ' + (url || 'Simulation')).toLowerCase();
     card.append(node('h3', name), node('p', url ?? 'Simulated monitor'),
       node('p', (enabled ? status : 'paused') + ' · ' + (availability == null ? 'No samples' : availability + '% available')));
     if (enabled && url) card.append(command('Run check', path + 'run'));
     card.append(button('Settings', () => {
       editing = id;
+      find('edit-target').hidden = !url;
+      find('settings').elements.url.disabled = !url;
+      find('settings').elements.url.value = url || '';
       find('settings').elements.name.value = name;
       find('settings').elements.interval.value = monitor.interval;
       find('edit-error').textContent = '';
@@ -117,15 +167,36 @@ async function refresh() {
     if (enabled && !url) card.append(command('Simulate fail', path + 'fail'), command('Simulate pass', path + 'pass'));
     card.append(command(enabled ? 'Pause' : 'Resume', path + (enabled ? 'pause' : 'resume')),
       button('History', async () => {
-        const checks = await api(path + 'checks');
-        find('history').querySelector('h2').textContent = 'Recent checks · ' + name;
-        find('checks').replaceChildren(...(checks.length ? checks.map((row) =>
-          node('li', date(row.at) + ' · ' + (row.ok ? 'Pass' : 'Fail') + ' · ' + row.detail + ' · ' + row.latency + ' ms'))
-          : [node('li', 'No checks yet')]));
-        find('history').hidden = false;
+        selectedHistory = id;
+        await displayHistory(monitor);
+        find('history').scrollIntoView({block:'nearest'});
+      }),
+      button('Archive', async () => {
+        if (!confirm('Archive ' + name + '? Checks will stop. You can restore this monitor later.')) return;
+        await api('monitors/' + id,'DELETE');
+        await refresh();
+        notify('Monitor archived');
       }));
     return card;
   }));
+  filterMonitors();
+  find('archive').hidden = !archived.length;
+  find('archived').replaceChildren(...archived.map(monitor => {
+    const row = node('article','');
+    row.append(node('strong',monitor.name),node('small',monitor.url || 'Simulation'));
+    if (viewer.role !== 'viewer') row.append(button('Restore',async () => {
+      await api('monitors/' + monitor.id + '/restore','POST');
+      find('monitor-search').value = '';
+      await refresh();
+      notify('Monitor restored in paused state');
+    }));
+    return row;
+  }));
+  if (selectedHistory) {
+    const selected = monitors.find(m => m.id === selectedHistory);
+    if (selected) await displayHistory(selected);
+    else find('close-history').click();
+  }
   find('incidents').replaceChildren(...(incidents.length ? incidents.map((incident) => {
     const card = node('article', '');
     const state = incident.resolved_at ? 'Resolved' : incident.acknowledged_at ? 'Acknowledged' : 'Open';
@@ -143,6 +214,15 @@ async function refresh() {
   filterIncidents();
   availabilityRows = trend;
   renderAvailability();
+}
+async function displayHistory(monitor) {
+  const checks = await api('monitors/' + monitor.id + '/checks');
+  if (selectedHistory !== monitor.id) return;
+  find('history').querySelector('h2').textContent = 'Recent checks · ' + monitor.name;
+  find('checks').replaceChildren(...(checks.length ? checks.map(row =>
+    node('li',date(row.at) + ' · ' + (row.ok ? 'Pass' : 'Fail') + ' · ' + row.detail + ' · ' + row.latency + ' ms'))
+    : [node('li','No checks yet')]));
+  find('history').hidden = false;
 }
 function renderAvailability() {
   const trend = filteredAvailability();
@@ -266,8 +346,10 @@ find('add').addEventListener('submit', (event) => {
   handle(async () => {
     const input = Object.fromEntries(new FormData(event.target));
     await api('monitors', 'POST', {...input, interval: Number(input.interval)});
+    find('monitor-search').value = '';
     event.target.reset();
     await refresh();
+    notify('Monitor added');
   });
 });
 find('cancel').addEventListener('click', () => find('editor').close());
@@ -276,9 +358,13 @@ find('settings').addEventListener('submit', (event) => {
   handle(async () => {
     const fields = find('settings').elements;
     try {
-      await api('monitors/' + editing, 'PATCH', {name:fields.name.value, interval:Number(fields.interval.value)});
+      const changes = {name:fields.name.value, interval:Number(fields.interval.value)};
+      if (!fields.url.disabled) changes.url = fields.url.value;
+      await api('monitors/' + editing, 'PATCH', changes);
       find('editor').close();
+      find('monitor-search').value = '';
       await refresh();
+      notify('Settings saved');
     } catch (error) {
       find('edit-error').textContent = error.message;
     }

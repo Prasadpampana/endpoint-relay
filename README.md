@@ -1,6 +1,12 @@
-# EndpointRelay 2.2
+# EndpointRelay 2.3
 
 Monitor. Detect. Automate. Resolve.
+
+The overview timeline summarizes hourly check outcomes over the past 24 hours, including partial hours. Search monitors by name or endpoint. Settings lets operators change an HTTPS target, name or interval. Changing the URL resets consecutive results. Historical availability stays with the monitor, including samples from its previous URL.
+
+Archive removes a monitor from scheduling and active lists while keeping historical records. Use Archived monitors → Restore, then Resume when ready. Changes to the target and archiving are blocked during a check or active outage. Owners can switch members between operator and viewer in Team.
+
+Authenticated monitor routes include POST /api/monitors, GET, PATCH and DELETE /api/monitors/:id, and POST /api/monitors/:id/restore. DELETE performs a reversible archive. Activity and incident history remain available.
 
 A single-server, multi-tenant application for HTTPS monitoring and incident management. Each account belongs to one workspace. A separate SQLite file per workspace keeps checks, incidents, and activity isolated. The account directory stores salted scrypt hashes, expiring session digests, and single-use invitation digests.
 

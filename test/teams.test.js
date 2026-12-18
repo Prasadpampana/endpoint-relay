@@ -38,6 +38,17 @@ test('workspace boundaries, invite consumption, access removal and session revoc
     await api('monitors/1/pass',viewer,{},403);
     await api('team',viewer,{role:'operator'},403);
     const id = (await api('me',viewer)).id;
+    await api('team',b,{member:id,role:'operator'},404);
+    await api('team',a,{member:id,role:'owner'},400);
+    await api('team',a,{member:id,role:'operator'});
+    assert.equal((await api('me',viewer)).role,'operator');
+    await api('monitors/1/fail',viewer,{});
+    await api('team',a,{member:id,role:'viewer'});
+    await api('monitors/1/fail',viewer,{},403);
+    for (const method of ['PATCH','DELETE']) {
+      const result = await fetch(origin+'/api/monitors/1',{method,headers:{cookie:viewer,origin}});
+      assert.equal(result.status,403);
+    }
     await api('team',b,{remove:id},404);
     await api('team',a,{remove:id});
     await api('dashboard',viewer,undefined,401);
