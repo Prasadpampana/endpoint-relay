@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 
-export function openStore(path) {
+import { seedDemo } from './demo.js';
+export function openStore(path, demo = false) {
   const db = new DatabaseSync(path);
   db.exec(`
     PRAGMA foreign_keys = ON;
@@ -93,7 +94,8 @@ export function openStore(path) {
     return {
       archived: db.prepare('SELECT * FROM monitors WHERE archived=1 ORDER BY id DESC').all(),
       monitors: db.prepare(`
-        SELECT m.*, (SELECT ROUND(100 * AVG(ok), 2) FROM checks WHERE monitor_id = m.id AND at >= ?) AS availability
+        SELECT m.*, (SELECT latency FROM checks WHERE monitor_id=m.id ORDER BY id DESC LIMIT 1) AS latency,
+          (SELECT ROUND(100 * AVG(ok), 2) FROM checks WHERE monitor_id = m.id AND at >= ?) AS availability
         FROM monitors m WHERE archived=0 ORDER BY id
       `).all(since),
       incidents: db.prepare(`
@@ -101,7 +103,7 @@ export function openStore(path) {
         ORDER BY i.resolved_at IS NOT NULL, i.id DESC LIMIT 100
       `).all(),
       trend: db.prepare(`
-        SELECT (at / 3600000) * 3600000 AS hour, COUNT(*) AS samples,
+        SELECT (at / 3600000) * 3600000 AS hour, COUNT(*) AS samples, SUM(ok) AS successes, ROUND(AVG(latency)) AS latency,
           ROUND(100 * AVG(ok), 2) AS availability, m.url IS NULL AS simulated
         FROM checks c JOIN monitors m ON m.id = c.monitor_id WHERE at >= ?
         GROUP BY hour, simulated ORDER BY hour
@@ -109,5 +111,6 @@ export function openStore(path) {
     };
   }
 
+  if (demo) seedDemo(db);
   return { db, record, dashboard };
 }

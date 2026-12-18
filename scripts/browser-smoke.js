@@ -14,7 +14,7 @@ const folder = await mkdtemp(join(tmpdir(), 'EndpointRelay Browser Test '));
 let server;
 let browser;
 try {
-  for (const name of ['server', 'public', 'package.json', 'Start EndpointRelay.cmd', 'runtime']) {
+  for (const name of ['server', 'dist', 'node_modules', 'package.json', 'Start EndpointRelay.cmd', 'runtime']) {
     if (existsSync(join(source, name))) await cp(join(source, name), join(folder, name), {recursive:true});
   }
   const command = windows ? 'cmd.exe' : process.execPath;
@@ -74,10 +74,10 @@ try {
   await waitText('#monitors', 'Payments acceptance');
   for (let n = 1; n <= 4; n++) {
     await click('Simulate fail');
-    await page.waitForFunction((count) => document.querySelector('#sample-count').textContent === String(count), n);
+    await page.waitForFunction((count) => document.querySelector('#monitors')?.previousElementSibling.textContent.includes(count + ' checks in 24h'), n);
   }
-  assert.equal(await page.locator('#incidents article').count(), 1);
   await navigate('Incidents');
+  assert.equal(await page.locator('#incidents article').count(), 1);
   await page.getByLabel('Search recent incidents').fill('unmatched');
   await page.getByText('No matching incidents').waitFor();
   await page.getByLabel('Search recent incidents').fill('Payments');
@@ -86,7 +86,7 @@ try {
   await navigate('Monitors');
   for (let n = 5; n <= 6; n++) {
     await click('Simulate pass');
-    await page.waitForFunction((count) => document.querySelector('#sample-count').textContent === String(count), n);
+    await page.waitForFunction((count) => document.querySelector('#monitors')?.previousElementSibling.textContent.includes(count + ' checks in 24h'), n);
   }
   await navigate('Incidents');
   await waitText('#incidents', 'Resolved');
@@ -194,3 +194,4 @@ try {
   }
   await rm(folder, {recursive:true, force:true, maxRetries:5});
 }
+

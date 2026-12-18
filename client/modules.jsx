@@ -1,0 +1,540 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  Activity,
+  TriangleAlert,
+  Clock3,
+  CheckCheck,
+  ArrowUpRight,
+  Search,
+  Plus,
+  Download,
+} from "lucide-react";
+
+const date = (value) => new Date(value).toLocaleString();
+const time = (value) =>
+  new Date(value).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+const count = (rows) => rows.reduce((n, row) => n + row.samples, 0);
+const percent = (rows) =>
+  count(rows)
+    ? (
+        (100 * rows.reduce((n, row) => n + row.successes, 0)) /
+        count(rows)
+      ).toFixed(2) + "%"
+    : "—";
+const state = (m) => (m.enabled ? m.status : "paused");
+function Badge({ value }) {
+  return <span className={"badge " + value.toLowerCase()}>{value}</span>;
+}
+function Metric({ label, value, icon: Icon, tone, id }) {
+  return (
+    <article className={"metric " + tone}>
+      <div>
+        <span>{label}</span>
+        <Icon size={19} />
+      </div>
+      <strong id={id}>{value}</strong>
+    </article>
+  );
+}
+function Chart({ rows }) {
+  const [selected, setSelected] = useState(null);
+  const hours = [...new Set(rows.map((r) => r.hour))];
+  const points = hours.map((hour) => {
+    const group = rows.filter((r) => r.hour === hour);
+    return {
+      hour,
+      latency: Math.round(
+        group.reduce((n, r) => n + r.latency * r.samples, 0) / count(group),
+      ),
+      samples: count(group),
+    };
+  });
+  const peak = Math.max(100, ...points.map((p) => p.latency));
+  const top = Math.ceil(peak / 100) * 100;
+  const coords = points.map((p, i) => [
+    points.length === 1 ? 400 : (i * 800) / (points.length - 1),
+    150 - (p.latency / top) * 140,
+  ]);
+  const path = coords
+    .map(([x, y], i) => (i ? "L" : "M") + x + " " + y)
+    .join(" ");
+  const point = points[selected] || points.at(-1);
+  return (
+    <section className="panel chart">
+      <div className="row">
+        <h2>Response time</h2>
+        <small>Hourly mean · 24h</small>
+      </div>
+      {!point ? (
+        <p className="empty">
+          Run a monitor to start collecting response times.
+        </p>
+      ) : (
+        <>
+          <div className="readout">
+            <b>{point.latency} ms</b> {time(point.hour)} · {point.samples}{" "}
+            checks
+          </div>
+          <div
+            className="plot"
+            onMouseLeave={() => setSelected(null)}
+            onMouseMove={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              setSelected(
+                Math.round(
+                  ((event.clientX - rect.left) / rect.width) *
+                    (points.length - 1),
+                ),
+              );
+            }}
+          >
+            <svg
+              viewBox="0 0 800 160"
+              preserveAspectRatio="none"
+              role="img"
+              aria-label="Average response time by sampled hour"
+            >
+              <defs>
+                <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
+                  <stop stopColor="#6556ed" stopOpacity=".26" />
+                  <stop offset="1" stopColor="#6556ed" stopOpacity=".01" />
+                </linearGradient>
+              </defs>
+              {[10, 45, 80, 115, 150].map((y) => (
+                <path
+                  key={y}
+                  d={"M0 " + y + " H800"}
+                  stroke="#e4e8f0"
+                  strokeDasharray="5 4"
+                />
+              ))}
+              {points.length > 1 && (
+                <>
+                  <path d={path + " L800 150 L0 150 Z"} fill="url(#fill)" />
+                  <path
+                    d={path}
+                    fill="none"
+                    stroke="#6255dd"
+                    strokeWidth="3"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </>
+              )}
+              {coords.map(([x, y], i) => (
+                <circle
+                  key={i}
+                  cx={x}
+                  cy={y}
+                  r={points[i] === point ? 5 : 2.5}
+                  fill="#6255dd"
+                >
+                  <title>
+                    {time(points[i].hour)} · {points[i].latency} ms
+                  </title>
+                </circle>
+              ))}
+            </svg>
+          </div>
+          <div className="axis">
+            {points
+              .filter((p, i) => i % Math.ceil(points.length / 5) === 0)
+              .map((p) => (
+                <small key={p.hour}>{time(p.hour)}</small>
+              ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+export function Overview({ data }) {
+  const { monitors, trend, events } = data;
+  const open = monitors.filter((m) => m.status === "outage").length;
+  const enabled = monitors.filter((m) => m.enabled).length;
+  const [source, setSource] = useState("all");
+  const rows = trend.filter(
+    (r) => source === "all" || Number(source) === r.simulated,
+  );
+  return (
+    <>
+      <div className="row sub">
+        <span>Service health · Last 24 hours</span>
+        <select
+          aria-label="Overview source"
+          value={source}
+          onChange={(e) => setSource(e.target.value)}
+        >
+          <option value="all">All sources</option>
+          <option value="0">Live HTTPS</option>
+          <option value="1">Simulation</option>
+        </select>
+      </div>
+      <div className="metrics">
+        <Metric
+          label="Enabled monitors"
+          value={enabled}
+          icon={Activity}
+          tone="blue"
+        />
+        <Metric
+          label="Open incidents"
+          value={open}
+          icon={TriangleAlert}
+          tone="orange"
+        />
+        <Metric
+          label="Availability"
+          value={percent(rows)}
+          icon={CheckCheck}
+          tone="green"
+        />
+        <Metric
+          label="Total checks"
+          id="sample-count"
+          value={count(rows).toLocaleString()}
+          icon={Clock3}
+          tone="purple"
+        />
+      </div>
+      <div className="split">
+        <Chart rows={rows} />
+        <section className="panel">
+          <div className="row">
+            <h2>Recent activity</h2>
+            <a href="#activity" aria-label="View activity">
+              <ArrowUpRight size={18} />
+            </a>
+          </div>
+          <Events data={{ events: events.slice(0, 4) }} compact />
+        </section>
+      </div>
+      <section className="panel">
+        <div className="row">
+          <h2>Endpoint health</h2>
+          <a href="#monitors">Manage monitors →</a>
+        </div>
+        <div id="health">
+          {monitors.map((m) => (
+            <div key={m.id} className="service">
+              <div>
+                <strong>{m.name}</strong>
+                <small>{m.url || "Simulation"}</small>
+              </div>
+              <Badge value={state(m)} />
+              <span>
+                {m.availability == null
+                  ? "No samples"
+                  : m.availability + "% available"}
+              </span>
+              <span>{m.latency == null ? "—" : m.latency + " ms"}</span>
+              <small>
+                {m.checked_at ? time(m.checked_at) : "Awaiting check"}
+              </small>
+            </div>
+          ))}
+          {!monitors.length && <p>Add or restore a monitor to begin.</p>}
+        </div>
+      </section>
+    </>
+  );
+}
+export function Events({ data, compact = false }) {
+  return (
+    <ol
+      className={compact ? "feed" : "panel feed"}
+      id={compact ? "recent" : "events"}
+    >
+      {data.events.map((e) => (
+        <li key={e.id}>
+          <div>
+            <strong>{e.monitor}</strong>
+            <small>{e.event}</small>
+          </div>
+          <time title={date(e.at)}>{compact ? time(e.at) : date(e.at)}</time>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Editor({ monitor, close, save }) {
+  const dialog = useRef(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    dialog.current.showModal();
+  }, []);
+  return (
+    <dialog ref={dialog} onCancel={close}>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const fields = Object.fromEntries(new FormData(e.currentTarget));
+          fields.interval = Number(fields.interval);
+          try {
+            await save(fields);
+          } catch (err) {
+            setError(err.message);
+          }
+        }}
+      >
+        <h2>Monitor settings</h2>
+        <label>
+          Name
+          <input
+            name="name"
+            defaultValue={monitor.name}
+            required
+            maxLength="80"
+          />
+        </label>
+        {monitor.url && (
+          <label>
+            Endpoint URL
+            <input name="url" type="url" defaultValue={monitor.url} required />
+          </label>
+        )}
+        <label>
+          Interval (seconds)
+          <input
+            name="interval"
+            defaultValue={monitor.interval}
+            type="number"
+            min="30"
+            max="86400"
+            required
+          />
+        </label>
+        {error && (
+          <p id="edit-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="actions">
+          <button type="button" onClick={close}>
+            Cancel
+          </button>
+          <button className="primary">Save settings</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+export function Monitors({ data, api, change, run, load, readOnly }) {
+  const [search, setSearch] = useState(""),
+    [edit, setEdit] = useState(null),
+    [history, setHistory] = useState(null),
+    [checks, setChecks] = useState([]);
+  const selected = data.monitors.find((m) => m.id === history);
+  useEffect(() => {
+    let active = true;
+    if (selected)
+      api("monitors/" + selected.id + "/checks")
+        .then((rows) => {
+          if (active) setChecks(rows);
+        })
+        .catch(() => {
+          if (active) setChecks(null);
+        });
+    return () => {
+      active = false;
+    };
+  }, [selected]);
+  const visible = data.monitors.filter((m) =>
+    (m.name + " " + (m.url || "Simulation"))
+      .toLowerCase()
+      .includes(search.trim().toLowerCase()),
+  );
+  function add(e) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const body = Object.fromEntries(new FormData(form));
+    body.interval = Number(body.interval);
+    run(async () => {
+      await api("monitors", "POST", body);
+      form.reset();
+      setSearch("");
+      await load();
+    });
+  }
+  return (
+    <>
+      {!readOnly && (
+        <form className="panel inline" id="add" onSubmit={add}>
+          <label>
+            Name
+            <input
+              name="name"
+              required
+              maxLength="80"
+              placeholder="Orders API"
+            />
+          </label>
+          <label>
+            Authorized HTTPS URL
+            <input
+              name="url"
+              type="url"
+              placeholder="https://example.com/"
+              required
+            />
+          </label>
+          <label>
+            Interval (seconds)
+            <input
+              type="number"
+              min="30"
+              max="86400"
+              name="interval"
+              defaultValue="60"
+              required
+            />
+          </label>
+          <button className="primary">
+            <Plus size={16} />
+            Add monitor
+          </button>
+          <small>
+            Allowed hosts: {data.allowedHosts.join(", ") || "None configured"}
+          </small>
+        </form>
+      )}
+      <div className="row sub">
+        <div className="search">
+          <Search size={17} />
+          <input
+            type="search"
+            aria-label="Find monitors"
+            placeholder="Find monitors"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <small>{count(data.trend)} checks in 24h</small>
+      </div>
+      <div id="monitors">
+        {visible.map((m) => {
+          const path = "monitors/" + m.id;
+          const action = (label, cmd) => (
+            <button onClick={() => change(path + "/" + cmd)}>{label}</button>
+          );
+          return (
+            <article className="panel" key={m.id}>
+              <div className="row">
+                <h2>{m.name}</h2>
+                <Badge value={state(m)} />
+              </div>
+              <p>
+                {m.url || "Simulated monitor"} ·{" "}
+                {m.availability == null
+                  ? "No samples"
+                  : m.availability + "% available"}
+                {m.url ? " · Every " + m.interval + "s" : ""}
+              </p>
+              <div className="actions">
+                {!readOnly && (
+                  <>
+                    {m.enabled === 1 &&
+                      (m.url ? (
+                        action("Run check", "run")
+                      ) : (
+                        <>
+                          {action("Simulate fail", "fail")}
+                          {action("Simulate pass", "pass")}
+                        </>
+                      ))}
+                    <button onClick={() => setEdit(m)}>Settings</button>
+                    {m.enabled
+                      ? action("Pause", "pause")
+                      : action("Resume", "resume")}
+                  </>
+                )}
+                <button
+                  onClick={() => {
+                    setHistory(m.id);
+                    setChecks([]);
+                  }}
+                >
+                  History
+                </button>
+                {!readOnly && (
+                  <button
+                    className="danger"
+                    onClick={() => {
+                      if (
+                        confirm(
+                          "Archive " +
+                            m.name +
+                            "? Its history will be retained.",
+                        )
+                      )
+                        change(path, "DELETE");
+                    }}
+                  >
+                    Archive
+                  </button>
+                )}
+              </div>
+            </article>
+          );
+        })}
+        {!visible.length && <p>No matching monitors</p>}
+      </div>
+      {selected && (
+        <section className="panel" id="history">
+          <div className="row">
+            <h2>Recent checks · {selected.name}</h2>
+            <button onClick={() => setHistory(null)}>Close history</button>
+          </div>
+          <ul id="checks">
+            {checks?.length ? (
+              checks.map((c) => (
+                <li key={c.id}>
+                  {date(c.at)} · {c.ok ? "Pass" : "Fail"} · {c.detail} ·{" "}
+                  {c.latency} ms
+                </li>
+              ))
+            ) : (
+              <li>{checks ? "No checks yet" : "Unable to load checks"}</li>
+            )}
+          </ul>
+        </section>
+      )}
+      {data.archived.length > 0 && (
+        <details className="panel">
+          <summary>Archived monitors</summary>
+          {data.archived.map((m) => (
+            <div className="row" key={m.id}>
+              {m.name}
+              {!readOnly && (
+                <button
+                  onClick={() => {
+                    setSearch("");
+                    change("monitors/" + m.id + "/restore");
+                  }}
+                >
+                  Restore
+                </button>
+              )}
+            </div>
+          ))}
+        </details>
+      )}
+      {edit && (
+        <Editor
+          monitor={edit}
+          close={() => setEdit(null)}
+          save={async (fields) => {
+            await api("monitors/" + edit.id, "PATCH", fields);
+            setEdit(null);
+            setSearch("");
+            await run(load);
+          }}
+        />
+      )}
+    </>
+  );
+}
+export { Incidents, Availability, Team, Billing } from "./extra.jsx";

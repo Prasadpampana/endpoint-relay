@@ -22,7 +22,7 @@ jobs:
           docker build -t relay-check .
           docker run -d --name relay-test -p 127.0.0.1:3011:3000 -e PUBLIC_ORIGIN=https://relay.example.com relay-check
           curl --retry 5 --retry-all-errors --retry-delay 1 -fsS -H 'Host: relay.example.com' http://127.0.0.1:3011/ -o /tmp/relay.html
-          grep 'Workspace access' /tmp/relay.html
+          grep 'EndpointRelay' /tmp/relay.html
       - name: Browser smoke test
         if: runner.os == 'Linux'
         run: node scripts/browser-smoke.js

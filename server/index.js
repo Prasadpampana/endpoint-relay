@@ -1,22 +1,17 @@
+import express from 'express';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { openStore } from './store.js';
 import { parseTarget, probe } from './probe.js';
 
-const assets = {
-  '/relay.svg': ['image/svg+xml', 'relay.svg'],
-  '/': ['text/html', 'index.html'],
-  '/app.js': ['text/javascript', 'app.js'],
-  '/styles.css': ['text/css', 'styles.css']
-};
 import { accounts } from './accounts.js';
 import { join } from 'node:path';
 
-function workspace(database, hosts, check) {
-  const { db, record, dashboard } = openStore(database);
+function workspace(database, hosts, check, demo = false) {
+  const { db, record, dashboard } = openStore(database, demo);
   const running = new Map();
   function run(monitor) {
     if (!monitor?.enabled || !monitor.url || running.has(monitor.id) || running.size >= 4) return null;
@@ -132,8 +127,8 @@ function workspace(database, hosts, check) {
 
 export function createApp({token, database=':memory:', directory, hosts=new Set(), check=probe, origin, config={}, request}) {
   const spaces = new Map();
-  function provision(id) {
-    spaces.set(id,workspace(join(directory,'workspace-' + id + '.sqlite'),hosts,check));
+  function provision(id, demo = false) {
+    spaces.set(id,workspace(join(directory,'workspace-' + id + '.sqlite'),hosts,check,demo));
   }
   const users = directory ? accounts(directory,provision,{...config,PUBLIC_ORIGIN:origin},request) : null;
   if (!users) {
@@ -142,28 +137,38 @@ export function createApp({token, database=':memory:', directory, hosts=new Set(
   }
   const hash = value => createHash('sha256').update(value).digest();
   const credential = hash('Bearer ' + token);
-  const server = createServer(async (req, res) => {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((req,res,next) => {
     res.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
-    const send = (status, data) => res.writeHead(status, {'Content-Type': 'application/json'}).end(JSON.stringify(data));
+    if (origin ? req.headers.host !== new URL(origin).host : !['127.0.0.1','localhost'].includes(req.hostname)) {
+      return res.status(403).json({error:'Invalid host'});
+    }
+    next();
+  });
+  app.use(express.static(join(import.meta.dirname,'../dist'),{index:'index.html',redirect:false}));
+  app.post('/api/stripe/webhook', async (req,res,next) => {
+    if (!users) return next();
+    const send = (code,body) => res.status(code).json(body);
+    await users.service.webhook(req,send,(code,error)=>send(code,{error}));
+  });
+  app.use((req,res,next) => {
+    if (users && req.method !== 'GET' && req.headers.origin !== (origin || 'http://' + req.headers.host)) {
+      return res.status(403).json({error:'Same-origin request required'});
+    }
+    next();
+  });
+  app.all('/api/{*route}', async (req,res) => {
+    const send = (status,data) => res.status(status).json(data);
     const fail = (status, error) => send(status, { error });
     const path = req.url;
     const method = req.method;
     try {
-      if (origin ? req.headers.host !== new URL(origin).host : !['127.0.0.1','localhost'].includes((req.headers.host ?? '').split(':')[0])) return fail(403, 'Loopback required');
-      if (method === 'GET' && Object.hasOwn(assets, path)) {
-        const [type, file] = assets[path];
-        return res.writeHead(200, {'Content-Type': type + '; charset=utf-8'})
-          .end(readFileSync(new URL('../public/' + file, import.meta.url)));
-      }
       if (!users) {
         if (!timingSafeEqual(credential,hash(req.headers.authorization || ''))) return fail(401,'Valid token required');
         return await spaces.get(0).handle(req,send,fail);
-      }
-      if (path === '/api/stripe/webhook' && method === 'POST') return await users.service.webhook(req,send,fail);
-      if (method !== 'GET' && req.headers.origin !== (origin || 'http://' + req.headers.host)) {
-        return fail(403,'Same-origin request required');
       }
       if (req.headers['x-relay-user'] && String(users.identity(req)?.id) !== req.headers['x-relay-user']) {
         return fail(401,'Session changed');
@@ -186,6 +191,12 @@ export function createApp({token, database=':memory:', directory, hosts=new Set(
       return fail(500, 'Request failed');
     }
   });
+  app.use((req,res)=>res.status(404).json({error:'Route missing'}));
+  app.use((error,req,res,next)=>{
+    if (res.headersSent) return next(error);
+    res.status(error instanceof SyntaxError ? 400 : 500).json({error:'Request failed'});
+  });
+  const server = createServer(app);
   server.once('close', () => {
     users?.close();
     for (const space of spaces.values()) space.close();

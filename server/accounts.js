@@ -112,7 +112,7 @@ export function accounts(directory, provision, config, request) {
         id = db.prepare('INSERT INTO users(email,salt,digest,team,role) VALUES(?,?,?,?,?)')
           .run(email,salt,digest.toString('hex'),team,invite?.role || 'owner').lastInsertRowid;
         if (invite) db.prepare('DELETE FROM invites WHERE digest=?').run(invite.digest);
-        else provision(team);
+        else provision(team, data.demo === true);
         db.exec('COMMIT');
       } catch (error) {
         db.exec('ROLLBACK');

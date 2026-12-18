@@ -1,0 +1,348 @@
+import React, { useState, useEffect, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  LayoutDashboard,
+  Activity,
+  TriangleAlert,
+  ChartNoAxesCombined,
+  History,
+  Users,
+  Wallet,
+  LogOut,
+  RefreshCw,
+  ArrowRight,
+  Menu,
+} from "lucide-react";
+import "@fontsource-variable/inter";
+import "./style.css";
+import {
+  Overview,
+  Monitors,
+  Incidents,
+  Availability,
+  Events,
+  Team,
+  Billing,
+} from "./modules.jsx";
+
+const pages = {
+  overview: ["Overview", LayoutDashboard, Overview],
+  monitors: ["Monitors", Activity, Monitors],
+  incidents: ["Incidents", TriangleAlert, Incidents],
+  trend: ["Availability", ChartNoAxesCombined, Availability],
+  activity: ["Activity", History, Events],
+  team: ["Team", Users, Team],
+  billing: ["Billing", Wallet, Billing],
+};
+const params = new URLSearchParams(location.hash.slice(1));
+const purpose = ["reset", "verify"].find((key) => params.has(key));
+if (purpose) history.replaceState(null, "", location.pathname);
+function Brand() {
+  return (
+    <a className="brand" href="#overview">
+      <img src="/relay.svg" width="34" height="34" alt="" />
+      EndpointRelay
+    </a>
+  );
+}
+const actions = {
+  login: "Sign in",
+  create: "Create workspace",
+  join: "Join with invitation",
+  forgot: "Forgot password",
+  resend: "Resend verification",
+  reset: "Set new password",
+  verify: "Verify email",
+};
+function Access({ run, api, load, error, busy }) {
+  const [mode, setMode] = useState(purpose || "login");
+  const [notice, setNotice] = useState("");
+  function submit(e) {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(e.currentTarget));
+    if (mode === "create") data.demo = data.demo === "on";
+    if (mode === purpose) data.token = params.get(mode);
+    run(async () => {
+      const result = await api(
+        ["create", "join"].includes(mode) ? "register" : mode,
+        "POST",
+        data,
+      );
+      if (
+        result.pending ||
+        ["forgot", "resend", "verify", "reset"].includes(mode)
+      ) {
+        setNotice(
+          result.pending
+            ? "Verify your email to sign in. Use Resend verification for a fresh link."
+            : mode === "reset"
+              ? "Password changed. Sign in again."
+              : mode === "verify"
+                ? "Verified. Sign in to continue."
+                : "Check your inbox if the account is eligible.",
+        );
+        setMode("login");
+        return;
+      }
+      await load();
+    });
+  }
+  return (
+    <main className="access">
+      <section>
+        <Brand />
+        <div>
+          <h1>
+            Stay ahead of
+            <br />
+            the next outage.
+          </h1>
+          <p>
+            Monitor your APIs, investigate failures and track recovery in one
+            workspace.
+          </p>
+        </div>
+        <small>Monitor. Detect. Automate. Resolve.</small>
+      </section>
+      <form onSubmit={submit}>
+        <h2>Workspace access</h2>
+        <label>
+          Action
+          <select
+            id="mode"
+            value={mode}
+            onChange={(e) => {
+              setMode(e.target.value);
+              setNotice("");
+            }}
+          >
+            {Object.entries(actions)
+              .filter(
+                ([key]) =>
+                  !["reset", "verify"].includes(key) || key === purpose,
+              )
+              .map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+          </select>
+        </label>
+        {mode === "create" && (
+          <>
+            <label>
+              Workspace name
+              <input name="workspace" maxLength="80" required />
+            </label>
+            <label className="check">
+              <input type="checkbox" name="demo" />
+              Include 24 hours of simulated service data
+            </label>
+          </>
+        )}
+        {mode === "join" && (
+          <label>
+            Invitation code
+            <input name="invite" required />
+          </label>
+        )}
+        {!["reset", "verify"].includes(mode) && (
+          <label>
+            Email
+            <input type="email" name="email" autoComplete="username" required />
+          </label>
+        )}
+        {!["forgot", "resend", "verify"].includes(mode) && (
+          <label>
+            Password
+            <input
+              type="password"
+              name="password"
+              autoComplete={
+                mode === "login" ? "current-password" : "new-password"
+              }
+              minLength="12"
+              maxLength="256"
+              placeholder="At least 12 characters"
+              required
+            />
+          </label>
+        )}
+        {notice && <p role="status">{notice}</p>}
+        {error && <p role="alert">{error}</p>}
+        <button className="primary" disabled={busy}>
+          {actions[mode]}
+          <ArrowRight size={17} />
+        </button>
+        {mode === "login" && (
+          <button type="button" onClick={() => setMode("create")}>
+            Create a workspace
+          </button>
+        )}
+      </form>
+    </main>
+  );
+}
+function App() {
+  const [data, setData] = useState(null),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [menu, setMenu] = useState(false);
+  const [route, setRoute] = useState(location.hash.slice(1));
+  const lock = useRef(false),
+    userId = useRef(null);
+  async function api(path, method = "GET", body) {
+    const headers = { "Content-Type": "application/json" };
+    if (userId.current) headers["X-Relay-User"] = String(userId.current);
+    const res = await fetch("/api/" + path, {
+      method,
+      headers,
+      body: JSON.stringify(body),
+    });
+    if (res.status === 401 && userId.current) {
+      location.reload();
+      throw Error("Session expired");
+    }
+    const result = await res.json();
+    if (!res.ok) throw Error(result.error || "Request failed");
+    return result;
+  }
+  async function load() {
+    const user = await api("me");
+    if (!user) {
+      userId.current = null;
+      setData(null);
+      return;
+    }
+    userId.current = user.id;
+    const [dashboard, events, members] = await Promise.all([
+      api("dashboard"),
+      api("activity"),
+      api("team"),
+    ]);
+    setData({ ...dashboard, user, events, members, updated: Date.now() });
+  }
+  async function run(fn) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  const change = (path, method = "POST", body) =>
+    run(async () => {
+      await api(path, method, body);
+      await load();
+    });
+  useEffect(() => {
+    if (!purpose) run(load);
+    function navigate() {
+      setRoute(location.hash.slice(1));
+      setMenu(false);
+      setError("");
+      window.scrollTo(0, 0);
+    }
+    window.addEventListener("hashchange", navigate);
+    const timer = setInterval(() => {
+      if (
+        userId.current &&
+        !document.hidden &&
+        !document.querySelector("dialog[open]")
+      )
+        run(load);
+    }, 15000);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("hashchange", navigate);
+    };
+  }, []);
+  if (!data) return <Access {...{ api, load, run, error, busy }} />;
+  const { user } = data;
+  const active =
+    Object.hasOwn(pages, route) &&
+    (route !== "billing" || user.role === "owner")
+      ? route
+      : "overview";
+  const [title, , Page] = pages[active];
+  return (
+    <div className="shell">
+      <aside className={menu ? "open" : ""}>
+        <Brand />
+        <div className="workspace">
+          <b>{user.name.slice(0, 1).toUpperCase()}</b>
+          <strong>{user.name}</strong>
+        </div>
+        <nav>
+          {Object.entries(pages).map(([key, [name, Icon]]) =>
+            key === "billing" && user.role !== "owner" ? null : (
+              <a
+                key={key}
+                href={"#" + key}
+                aria-current={key === active ? "page" : undefined}
+                onClick={() => setMenu(false)}
+              >
+                <Icon size={18} />
+                {name}
+              </a>
+            ),
+          )}
+        </nav>
+        <footer>
+          <small>
+            {user.email} · {user.role}
+          </small>
+          <button
+            onClick={() =>
+              run(async () => {
+                await api("logout", "POST");
+                location.href = location.pathname;
+                location.reload();
+              })
+            }
+          >
+            <LogOut size={16} />
+            Sign out
+          </button>
+        </footer>
+      </aside>
+      <main className="content">
+        <header>
+          <button
+            className="toggle"
+            aria-label="Toggle navigation"
+            onClick={() => setMenu(!menu)}
+          >
+            <Menu size={20} />
+          </button>
+          <h1>{title}</h1>
+          <small>Updated {new Date(data.updated).toLocaleTimeString()}</small>
+          <button disabled={busy} onClick={() => run(load)}>
+            <RefreshCw size={15} />
+            Refresh
+          </button>
+        </header>
+        {error && <p role="alert">{error}</p>}
+        <Page
+          key={active}
+          {...{
+            data,
+            api,
+            run,
+            load,
+            change,
+            busy,
+            readOnly: user.role === "viewer",
+          }}
+        />
+      </main>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")).render(<App />);

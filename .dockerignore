@@ -2,3 +2,6 @@
 !server
 !public
 !package.json
+!client
+!index.html
+!package-lock.json
