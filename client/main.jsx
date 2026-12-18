@@ -302,7 +302,7 @@ function App() {
             onClick={() =>
               run(async () => {
                 await api("logout", "POST");
-                location.href = location.pathname;
+                history.replaceState(null, "", location.pathname);
                 location.reload();
               })
             }

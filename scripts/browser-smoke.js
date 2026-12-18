@@ -53,7 +53,10 @@ try {
   await page.getByRole('button',{name:'Create workspace'}).click();
   const click = (name) => page.getByRole('button', {name, exact:true}).click();
   const waitText = (selector, text) => page.locator(selector).filter({hasText:text}).waitFor();
-  const navigate = (name) => page.getByRole('link', {name,exact:true}).click();
+  const navigate = async (name) => {
+    await page.getByRole('link', {name,exact:true}).click();
+    await page.getByRole('heading', {name, exact:true, level:1}).waitFor();
+  };
   await waitText('#health', 'Payments API demo');
   assert.equal(new URL(page.url()).hash, '');
   await navigate('Billing');
@@ -77,6 +80,7 @@ try {
     await page.waitForFunction((count) => document.querySelector('#monitors')?.previousElementSibling.textContent.includes(count + ' checks in 24h'), n);
   }
   await navigate('Incidents');
+  await page.locator('#incidents article').first().waitFor();
   assert.equal(await page.locator('#incidents article').count(), 1);
   await page.getByLabel('Search recent incidents').fill('unmatched');
   await page.getByText('No matching incidents').waitFor();
