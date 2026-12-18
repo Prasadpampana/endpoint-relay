@@ -27,7 +27,7 @@ export function accounts(directory, provision, config, request) {
     if (!token) return null;
     return db.prepare(`SELECT u.id,u.team,u.role,u.email,t.name FROM users u
       JOIN sessions s ON u.id=s.user JOIN teams t ON u.team=t.id
-      WHERE s.digest=? AND s.expires>?`).get(hash(token),Date.now());
+      WHERE s.digest=? AND s.expires>?`).get(hash(token),Date.now()) ?? null;
   }
   async function route(req, res, send, fail, secure) {
     const path = req.url;

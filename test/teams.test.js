@@ -57,6 +57,8 @@ test('workspace boundaries, invite consumption, access removal and session revoc
     await api('incidents/1/acknowledge',operator,{});
     await api('team',operator,{role:'operator'},403);
     await api('logout',a,{});
+    assert.equal(await api('me',a),null);
+    assert.equal(await api('me','relay=' + 'a'.repeat(64)),null);
     await api('dashboard',a,undefined,401);
     const renewed = await api('login','',{email:'a@example.test',password});
     assert.ok((await api('dashboard',renewed)).incidents[0].acknowledged_at);

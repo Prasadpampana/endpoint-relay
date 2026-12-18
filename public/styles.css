@@ -44,8 +44,8 @@ article,form,.panel,#history,#events,#recent,dialog {
 .grid,.summary { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,20rem),1fr)) }
 .summary { grid-template-columns: repeat(3,minmax(0,1fr)); margin-bottom: 1.3rem }
 .summary article { border-top: 3px solid #289f88; display: flex; flex-direction: column; justify-content: space-between }
-.summary article:nth-child(2) { border-color: #f2ac50 }
-.summary article:nth-child(3) { border-color: #7695dc }
+.summary article:nth-child(2) { border-top-color: #f2ac50 }
+.summary article:nth-child(3) { border-top-color: #7695dc }
 .summary span { color: var(--muted); font-weight: 550 }
 .summary strong { font-size: 2.25rem; font-variant-numeric: tabular-nums; letter-spacing: -.045em }
 .summary .urgent strong { color: #b03242 }
