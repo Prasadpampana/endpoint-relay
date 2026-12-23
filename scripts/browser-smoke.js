@@ -1,3 +1,4 @@
+import { hostedSmoke } from './hosted-smoke.js';
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -20,7 +21,7 @@ try {
   const command = windows ? 'cmd.exe' : process.execPath;
   const args = windows ? ['/d', '/c', 'call "Start EndpointRelay.cmd" --no-browser --stdio-lifetime'] : ['server/index.js', '--stdio-lifetime'];
   server = spawn(command, args, {cwd:folder, windowsHide:true, windowsVerbatimArguments:windows,
-    env:{...process.env, PORT:'0', ADMIN_TOKEN:''}, stdio:['pipe','pipe','inherit']});
+    env:{...process.env, PORT:'0', ADMIN_TOKEN:'', DATA_DIR:join(folder,'data'), PUBLIC_ORIGIN:'', MONITOR_HOSTS:'example.com', RESEND_API_KEY:'', MAIL_FROM:'', STRIPE_SECRET_KEY:'', STRIPE_PRICE_ID:'', STRIPE_WEBHOOK_SECRET:''}, stdio:['pipe','pipe','inherit']});
   const lines = createInterface({input:server.stdout});
   let origin;
   const email = 'acceptance@example.test';
@@ -39,6 +40,7 @@ try {
     channel:process.env.CHROMIUM_PATH ? undefined : windows ? 'msedge' : 'chrome',
     args:['--no-proxy-server']
   });
+  await hostedSmoke(browser);
   const page = await browser.newPage();
   await page.goto(origin);
   assert.equal(await page.locator('.brand img').evaluate(image => image.naturalWidth > 0), true);

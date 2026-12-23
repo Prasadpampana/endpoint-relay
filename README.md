@@ -5,6 +5,10 @@
 
 EndpointRelay checks HTTPS services on a schedule and turns consecutive failures into incidents. Operators can acknowledge an outage, inspect the underlying checks and follow recovery. Each workspace has a separate SQLite database.
 
+## Hosted accounts and subscriptions
+
+Hosted mode requires HTTPS and a verified sender. It sends verification and reset links through Resend. Owners can use Stripe Checkout and the customer portal when billing is configured. Local Windows mode works without those services. See the [deployment and acceptance checklist](docs/operations.md#staging-acceptance) before enabling hosted access.
+
 ## Run the application
 
 **Windows x64** — Download the Windows ZIP from Releases, extract the entire folder and double-click **Start EndpointRelay.cmd**. The archive includes Node.js, the compiled React interface and the Express runtime dependencies. Keep the terminal open during monitoring. If the browser stays closed, open the local URL printed in the terminal.
@@ -71,7 +75,7 @@ npm test
 npm run test:browser
 ```
 
-The first command builds the frontend and runs the Node test suite. The browser script uses an isolated application directory and launches Edge on Windows or Chrome on Linux. Set `CHROMIUM_PATH` to override the browser executable. The live check exercises network dispatch and can record a failed connection. Automated email and payment tests use injected provider responses.
+The first command builds the frontend and runs the Node test suite. The browser script uses an isolated application directory and launches Edge on Windows or Chrome on Linux. Set `CHROMIUM_PATH` to override the browser executable. The live check exercises network dispatch and can record a failed connection. The hosted browser test routes a reserved HTTPS origin to an isolated Express server and intercepts provider traffic. It covers registration, email verification, checkout return, portal navigation and password recovery. Automated email and payment tests use injected responses. They cannot establish deliverability or prove a payment was processed.
 
 CI builds and tests the portable Windows archive and validates the Linux container. A successful versioned push to main publishes the ZIP through GitHub Releases.
 

@@ -178,7 +178,7 @@ export function Team({ data, api, run, change }) {
     </>
   );
 }
-export function Billing({ data, api, run, load }) {
+export function Billing({ data, api, run, load, busy }) {
   const { user } = data;
   function manage(action) {
     run(async () => {
@@ -201,16 +201,26 @@ export function Billing({ data, api, run, load }) {
           : "Subscription checkout is unavailable on this installation."}
       </p>
       {user.billing && (
+        <p>
+          {data.monitors.filter((m) => m.url).length} live monitors in this
+          workspace. Stripe handles payment details and subscription changes.
+        </p>
+      )}
+      {user.billing && (
         <div className="actions">
           {["free", "canceled", "incomplete_expired"].includes(user.status) && (
-            <button onClick={() => manage("checkout")}>Upgrade to Pro</button>
+            <button disabled={busy} onClick={() => manage("checkout")}>
+              Upgrade to Pro
+            </button>
           )}
           {user.status !== "free" && (
-            <button onClick={() => manage("portal")}>
+            <button disabled={busy} onClick={() => manage("portal")}>
               Manage subscription
             </button>
           )}
-          <button onClick={() => manage("refresh")}>Update status</button>
+          <button disabled={busy} onClick={() => manage("refresh")}>
+            Update status
+          </button>
         </div>
       )}
     </section>

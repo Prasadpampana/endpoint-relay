@@ -35,6 +35,8 @@ const pages = {
   team: ["Team", Users, Team],
   billing: ["Billing", Wallet, Billing],
 };
+let returningFromBilling = location.hash === "#billing-return";
+if (returningFromBilling) history.replaceState(null, "", "#billing");
 const params = new URLSearchParams(location.hash.slice(1));
 const purpose = ["reset", "verify"].find((key) => params.has(key));
 if (purpose) history.replaceState(null, "", location.pathname);
@@ -61,6 +63,16 @@ function Access({ run, api, load, error, busy }) {
   function submit(e) {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.currentTarget));
+    if (mode === "reset") {
+      if (data.password !== data.confirm) {
+        const field = e.currentTarget.elements.confirm;
+        field.setCustomValidity("Passwords must match.");
+        field.reportValidity();
+        field.setCustomValidity("");
+        return;
+      }
+      delete data.confirm;
+    }
     if (mode === "create") data.demo = data.demo === "on";
     if (mode === purpose) data.token = params.get(mode);
     run(async () => {
@@ -74,14 +86,18 @@ function Access({ run, api, load, error, busy }) {
         ["forgot", "resend", "verify", "reset"].includes(mode)
       ) {
         setNotice(
-          result.pending
-            ? "Verify your email to sign in. Use Resend verification for a fresh link."
-            : mode === "reset"
-              ? "Password changed. Sign in again."
-              : mode === "verify"
-                ? "Verified. Sign in to continue."
-                : "Check your inbox if the account is eligible.",
+          result.deliveryFailed
+            ? "Workspace created, but the email provider did not confirm delivery. Wait one minute, then select Resend verification."
+            : result.pending
+              ? "Verify your email to sign in. Use Resend verification for a fresh link."
+              : mode === "reset"
+                ? "Password changed. Sign in again."
+                : mode === "verify"
+                  ? "Verified. Sign in to continue."
+                  : "Check your inbox if the account is eligible.",
         );
+        if (mode === purpose) params.delete(mode);
+        e.target.reset();
         setMode("login");
         return;
       }
@@ -120,7 +136,8 @@ function Access({ run, api, load, error, busy }) {
             {Object.entries(actions)
               .filter(
                 ([key]) =>
-                  !["reset", "verify"].includes(key) || key === purpose,
+                  !["reset", "verify"].includes(key) ||
+                  (key === purpose && params.has(key)),
               )
               .map(([key, label]) => (
                 <option key={key} value={key}>
@@ -169,6 +186,18 @@ function Access({ run, api, load, error, busy }) {
             />
           </label>
         )}
+        {mode === "reset" && (
+          <label>
+            Confirm new password
+            <input
+              type="password"
+              name="confirm"
+              autoComplete="new-password"
+              required
+              onInput={(e) => e.currentTarget.setCustomValidity("")}
+            />
+          </label>
+        )}
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
         <button className="primary" disabled={busy}>
@@ -176,9 +205,14 @@ function Access({ run, api, load, error, busy }) {
           <ArrowRight size={17} />
         </button>
         {mode === "login" && (
-          <button type="button" onClick={() => setMode("create")}>
-            Create a workspace
-          </button>
+          <>
+            <button type="button" onClick={() => setMode("forgot")}>
+              Forgot password?
+            </button>
+            <button type="button" onClick={() => setMode("create")}>
+              Create a workspace
+            </button>
+          </>
         )}
       </form>
     </main>
@@ -216,6 +250,18 @@ function App() {
       return;
     }
     userId.current = user.id;
+    if (returningFromBilling && user.role === "owner" && user.billing) {
+      returningFromBilling = false;
+      try {
+        user.status = (
+          await api("billing", "POST", { action: "refresh" })
+        ).status;
+      } catch {
+        setError(
+          "Could not refresh your subscription. Use Update status in Billing.",
+        );
+      }
+    }
     const [dashboard, events, members] = await Promise.all([
       api("dashboard"),
       api("activity"),
@@ -245,6 +291,10 @@ function App() {
   useEffect(() => {
     if (!purpose) run(load);
     function navigate() {
+      if (/^#(verify=|reset=|billing-return$)/.test(location.hash)) {
+        location.reload();
+        return;
+      }
       setRoute(location.hash.slice(1));
       setMenu(false);
       setError("");

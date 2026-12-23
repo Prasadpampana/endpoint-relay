@@ -80,14 +80,21 @@ export function accounts(directory, provision, config, request) {
     const now = Date.now();
     for (const [key, entry] of attempts) if (entry.until <= now) attempts.delete(key);
     const key = req.socket.remoteAddress;
+    // The reverse proxy shares one address. Also limit per-account attempts.
+    if (secure && email) {
+      const accountKey = hash(email);
+      const account = attempts.get(accountKey) || {count:0,until:now+60000};
+      attempts.set(accountKey,account);
+      if (++account.count > 20) return fail(429,'Try again in one minute');
+    }
     const entry = attempts.get(key) || {count:0,until:now+60000};
     attempts.set(key,entry);
-    if (++entry.count > 40) return fail(429,'Try again in one minute');
+    if (++entry.count > (secure ? 240 : 40)) return fail(429,'Try again in one minute');
     if (['/api/forgot','/api/resend','/api/verify','/api/reset'].includes(path)) {
       return service.recovery(path,data,send,fail);
     }
     if (secure && !service.emailEnabled) return fail(503,'Configure a verified email sender before signing in');
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254 ||
+    if (!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(email) || email.length > 254 ||
         typeof data.password !== 'string' || data.password.length < 12 || data.password.length > 256) {
       return fail(400,'Enter an email and a password of 12–256 characters');
     }
@@ -120,7 +127,9 @@ export function accounts(directory, provision, config, request) {
       }
     }
     if (service.emailEnabled && !service.verified(id)) {
-      if (path === '/api/register') await service.issue({id,email},'verify');
+      if (path === '/api/register' && !await service.issue({id,email},'verify')) {
+        return send(200,{pending:true,deliveryFailed:true});
+      }
       return send(200,{pending:true});
     }
     const session = secret();
@@ -129,5 +138,5 @@ export function accounts(directory, provision, config, request) {
     cookie(session,43200);
     return send(200,{ok:true});
   }
-  return {identity,route,service,close:()=>db.close()};
+  return {identity,route,service,ready:()=>db.prepare('SELECT id FROM teams LIMIT 1').get(),close:()=>db.close()};
 }

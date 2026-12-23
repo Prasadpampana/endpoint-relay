@@ -24,7 +24,9 @@ test('workspace boundaries, invite consumption, access removal and session revoc
     return response.headers.get('set-cookie')?.split(';')[0] || body;
   }
   try {
+    assert.equal((await fetch(origin+'/healthz')).status,200);
     const a = await api('register','',{email:'a@example.test',workspace:'A',password});
+    await api('billing',a,{action:'checkout'},503);
     const b = await api('register','',{email:'b@example.test',workspace:'B',password});
     for (let n=0;n<3;n++) await api('monitors/1/fail',a,{});
     assert.equal((await api('dashboard',a)).incidents.length,1);
@@ -56,6 +58,7 @@ test('workspace boundaries, invite consumption, access removal and session revoc
     const operator = await api('register','',{email:'ops@example.test',password,invite:operatorInvite.invite});
     await api('incidents/1/acknowledge',operator,{});
     await api('team',operator,{role:'operator'},403);
+    await api('billing',operator,{action:'checkout'},403);
     await api('logout',a,{});
     assert.equal(await api('me',a),null);
     assert.equal(await api('me','relay=' + 'a'.repeat(64)),null);

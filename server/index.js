@@ -141,12 +141,19 @@ export function createApp({token, database=':memory:', directory, hosts=new Set(
   app.disable('x-powered-by');
   app.use((req,res,next) => {
     res.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
     if (origin ? req.headers.host !== new URL(origin).host : !['127.0.0.1','localhost'].includes(req.hostname)) {
       return res.status(403).json({error:'Invalid host'});
     }
     next();
+  });
+  app.get('/healthz', (req,res) => {
+    try {
+      users?.ready();
+      res.json({ok:true});
+    } catch {res.status(503).json({ok:false});}
   });
   app.use(express.static(join(import.meta.dirname,'../dist'),{index:'index.html',redirect:false}));
   app.post('/api/stripe/webhook', async (req,res,next) => {
@@ -187,7 +194,7 @@ export function createApp({token, database=':memory:', directory, hosts=new Set(
       const limit = users.service.billingEnabled ? (paid ? 50 : 3) : Infinity;
       return await spaces.get(user.team).handle(req,send,fail,limit);
     } catch (error) {
-      console.error(error);
+      console.error('API request failed');
       return fail(500, 'Request failed');
     }
   });
@@ -206,10 +213,13 @@ export function createApp({token, database=':memory:', directory, hosts=new Set(
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const directory = process.env.DATA_DIR || 'data';
-  mkdirSync(directory,{recursive:true});
   const origin = process.env.PUBLIC_ORIGIN;
   if (origin && (!origin.startsWith('https://') || new URL(origin).origin !== origin)) throw new Error('Use a canonical HTTPS origin');
+  if (origin && (!process.env.RESEND_API_KEY?.trim() || !process.env.MAIL_FROM?.trim())) throw Error('Hosted mode requires RESEND_API_KEY and MAIL_FROM');
+  const stripeSettings=['STRIPE_PRICE_ID','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET'].filter(name=>process.env[name]?.trim());
+  if(stripeSettings.length && (!origin || stripeSettings.length!==3)) throw Error('Stripe requires hosted mode and all three Stripe settings');
   const hosts = new Set((process.env.MONITOR_HOSTS || 'example.com').split(',').map(host=>host.trim().toLowerCase()));
+  mkdirSync(directory,{recursive:true});
   const server = createApp({directory,hosts,origin,config:process.env});
   if (process.argv.includes('--stdio-lifetime')) {
     process.stdin.resume();
@@ -228,4 +238,3 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
   });
 }
-
