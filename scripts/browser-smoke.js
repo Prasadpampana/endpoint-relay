@@ -189,6 +189,21 @@ try {
   await navigate('Availability');
   await page.getByLabel('Check source').selectOption('https');
   await waitText('#trend', 'HTTPS');
+  await navigate('Overview');
+  const filter = page.getByLabel('Overview source');
+  await filter.selectOption('1');
+  await waitText('#sample-count','6');
+  assert.equal(await page.locator('#health .service:not(.headings)').count(),1);
+  assert.ok(await page.locator('.timeline .failed').count() > 0);
+  await filter.selectOption('0');
+  await waitText('#health','Public HTTPS check');
+  assert.equal(await page.locator('.timeline i').count(),24);
+  await filter.selectOption('all');
+  assert.equal(await page.locator('.timeline i').count(),48);
+  await page.setViewportSize({width:390,height:844});
+  await click('Toggle navigation');
+  await navigate('Incidents');
+  await waitText('#incidents','Resolved');
   console.log('Passed startup, launcher sign-in, incident lifecycle, history and manual sign-in.');
 } finally {
   await browser?.close();
@@ -199,4 +214,3 @@ try {
   }
   await rm(folder, {recursive:true, force:true, maxRetries:5});
 }
-

@@ -12,6 +12,7 @@ import {
   RefreshCw,
   ArrowRight,
   Menu,
+  Building2,
 } from "lucide-react";
 import "@fontsource-variable/inter";
 import "./style.css";
@@ -105,7 +106,7 @@ function Access({ run, api, load, error, busy }) {
         <small>Monitor. Detect. Automate. Resolve.</small>
       </section>
       <form onSubmit={submit}>
-        <h2>Workspace access</h2>
+        <h2>{actions[mode]}</h2>
         <label>
           Action
           <select
@@ -276,21 +277,33 @@ function App() {
       <aside className={menu ? "open" : ""}>
         <Brand />
         <div className="workspace">
-          <b>{user.name.slice(0, 1).toUpperCase()}</b>
-          <strong>{user.name}</strong>
+          <Building2 size={18} />
+          <div>
+            <small>Workspace</small>
+            <strong>{user.name}</strong>
+          </div>
         </div>
         <nav>
+          <small>Monitoring</small>
           {Object.entries(pages).map(([key, [name, Icon]]) =>
             key === "billing" && user.role !== "owner" ? null : (
-              <a
-                key={key}
-                href={"#" + key}
-                aria-current={key === active ? "page" : undefined}
-                onClick={() => setMenu(false)}
-              >
-                <Icon size={18} />
-                {name}
-              </a>
+              <React.Fragment key={key}>
+                {key === "team" && <small>Administration</small>}
+                <a
+                  href={"#" + key}
+                  aria-current={key === active ? "page" : undefined}
+                  onClick={() => setMenu(false)}
+                >
+                  <Icon size={18} />
+                  {name}
+                  {key === "incidents" &&
+                    data.incidents.some((i) => !i.resolved_at) && (
+                      <b aria-hidden="true">
+                        {data.incidents.filter((i) => !i.resolved_at).length}
+                      </b>
+                    )}
+                </a>
+              </React.Fragment>
             ),
           )}
         </nav>
@@ -316,13 +329,16 @@ function App() {
         <header>
           <button
             className="toggle"
+            aria-expanded={menu}
             aria-label="Toggle navigation"
             onClick={() => setMenu(!menu)}
           >
             <Menu size={20} />
           </button>
           <h1>{title}</h1>
-          <small>Updated {new Date(data.updated).toLocaleTimeString()}</small>
+          <small className="updated">
+            Updated {new Date(data.updated).toLocaleTimeString()}
+          </small>
           <button disabled={busy} onClick={() => run(load)}>
             <RefreshCw size={15} />
             Refresh

@@ -28,7 +28,7 @@ const state = (m) => (m.enabled ? m.status : "paused");
 function Badge({ value }) {
   return <span className={"badge " + value.toLowerCase()}>{value}</span>;
 }
-function Metric({ label, value, icon: Icon, tone, id }) {
+function Metric({ label, value, icon: Icon, tone, id, detail, href }) {
   return (
     <article className={"metric " + tone}>
       <div>
@@ -36,6 +36,7 @@ function Metric({ label, value, icon: Icon, tone, id }) {
         <Icon size={19} />
       </div>
       <strong id={id}>{value}</strong>
+      <small>{href && value ? <a href={href}>{detail}</a> : detail}</small>
     </article>
   );
 }
@@ -80,6 +81,27 @@ function Chart({ rows }) {
           </div>
           <div
             className="plot"
+            tabIndex={0}
+            role="slider"
+            aria-label="Response time by hour"
+            aria-valuemin={1}
+            aria-valuemax={points.length}
+            aria-valuenow={points.indexOf(point) + 1}
+            aria-valuetext={time(point.hour) + " " + point.latency + " ms"}
+            onKeyDown={(e) => {
+              if (["ArrowRight", "ArrowLeft"].includes(e.key)) {
+                e.preventDefault();
+                setSelected(
+                  Math.max(
+                    0,
+                    Math.min(
+                      points.length - 1,
+                      points.indexOf(point) + (e.key === "ArrowRight" ? 1 : -1),
+                    ),
+                  ),
+                );
+              }
+            }}
             onMouseLeave={() => setSelected(null)}
             onMouseMove={(event) => {
               const rect = event.currentTarget.getBoundingClientRect();
@@ -99,8 +121,8 @@ function Chart({ rows }) {
             >
               <defs>
                 <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop stopColor="#6556ed" stopOpacity=".26" />
-                  <stop offset="1" stopColor="#6556ed" stopOpacity=".01" />
+                  <stop stopColor="#3979ff" stopOpacity=".26" />
+                  <stop offset="1" stopColor="#3979ff" stopOpacity=".01" />
                 </linearGradient>
               </defs>
               {[10, 45, 80, 115, 150].map((y) => (
@@ -117,7 +139,7 @@ function Chart({ rows }) {
                   <path
                     d={path}
                     fill="none"
-                    stroke="#6255dd"
+                    stroke="#2862f4"
                     strokeWidth="3"
                     vectorEffect="non-scaling-stroke"
                   />
@@ -128,8 +150,8 @@ function Chart({ rows }) {
                   key={i}
                   cx={x}
                   cy={y}
-                  r={points[i] === point ? 5 : 2.5}
-                  fill="#6255dd"
+                  r={points[i] === point ? 5 : 0}
+                  fill="#2862f4"
                 >
                   <title>
                     {time(points[i].hour)} · {points[i].latency} ms
@@ -140,7 +162,11 @@ function Chart({ rows }) {
           </div>
           <div className="axis">
             {points
-              .filter((p, i) => i % Math.ceil(points.length / 5) === 0)
+              .filter((p, i) =>
+                [0, 1, 2, 3, 4].some(
+                  (n) => Math.round((n * (points.length - 1)) / 4) === i,
+                ),
+              )
               .map((p) => (
                 <small key={p.hour}>{time(p.hour)}</small>
               ))}
@@ -150,18 +176,116 @@ function Chart({ rows }) {
     </section>
   );
 }
+function Breakdown({ monitors }) {
+  const groups = [
+    ["healthy", "#10b68a"],
+    ["outage", "#ef5265"],
+    ["degraded", "#efaa28"],
+    ["paused", "#98a5bb"],
+    ["pending", "#6687ed"],
+  ].map(([label, color]) => ({
+    label,
+    color,
+    n: monitors.filter((m) => state(m) === label).length,
+  }));
+  let offset = 0;
+  return (
+    <section className="panel breakdown">
+      <div className="row">
+        <h2>Monitor status</h2>
+        <a href="#monitors" aria-label="Manage monitors">
+          <ArrowUpRight size={18} />
+        </a>
+      </div>
+      <div className="distribution">
+        <div className="ring">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <circle cx="60" cy="60" r="50" stroke="#edf1f7" />
+            {groups
+              .filter((g) => g.n)
+              .map((g) => {
+                const size = (100 * g.n) / monitors.length;
+                const start = offset;
+                offset += size;
+                return (
+                  <circle
+                    key={g.label}
+                    cx="60"
+                    cy="60"
+                    r="50"
+                    pathLength="100"
+                    stroke={g.color}
+                    strokeDasharray={size - (size < 100 ? 0.8 : 0) + " 100"}
+                    strokeDashoffset={-start}
+                  />
+                );
+              })}
+          </svg>
+          <div>
+            <strong>{monitors.length}</strong>
+            <small>Monitors</small>
+          </div>
+        </div>
+        <div className="legend">
+          {groups
+            .filter((g) => g.n || g.label !== "pending")
+            .map((g) => (
+              <div key={g.label}>
+                <svg width="10" height="10">
+                  <circle cx="5" cy="5" r="5" fill={g.color} />
+                </svg>
+                {g.label}
+                <b>{g.n}</b>
+              </div>
+            ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+function Timeline({ slots, now }) {
+  return (
+    <div className="timeline">
+      {Array.from({ length: 24 }, (_, i) => {
+        const row = slots.get(i);
+        const label =
+          date(now - (24 - i) * 3600000) +
+          " · " +
+          (row
+            ? row.successes + " of " + row.samples + " passed"
+            : "No checks");
+        return (
+          <i
+            key={i}
+            title={label}
+            className={
+              !row ? "" : row.successes === row.samples ? "passed" : "failed"
+            }
+          />
+        );
+      })}
+    </div>
+  );
+}
 export function Overview({ data }) {
-  const { monitors, trend, events } = data;
-  const open = monitors.filter((m) => m.status === "outage").length;
-  const enabled = monitors.filter((m) => m.enabled).length;
   const [source, setSource] = useState("all");
-  const rows = trend.filter(
+  const monitors = data.monitors.filter(
+    (m) => source === "all" || Number(!m.url) === Number(source),
+  );
+  const rows = data.trend.filter(
     (r) => source === "all" || Number(source) === r.simulated,
   );
+  const open = monitors.filter((m) => m.status === "outage").length;
+  const enabled = monitors.filter((m) => m.enabled).length;
+  const slots = new Map(monitors.map((m) => [m.id, new Map()]));
+  for (const row of data.buckets) slots.get(row.monitor_id)?.set(row.slot, row);
   return (
     <>
       <div className="row sub">
-        <span>Service health · Last 24 hours</span>
+        <span className="period">
+          <Clock3 size={16} />
+          Last 24 hours
+        </span>
         <select
           aria-label="Overview source"
           value={source}
@@ -174,22 +298,26 @@ export function Overview({ data }) {
       </div>
       <div className="metrics">
         <Metric
+          label="Availability"
+          value={percent(rows)}
+          icon={CheckCheck}
+          tone="green"
+          detail="Successful checks"
+        />
+        <Metric
           label="Enabled monitors"
           value={enabled}
           icon={Activity}
           tone="blue"
+          detail={monitors.length - enabled + " paused"}
         />
         <Metric
           label="Open incidents"
           value={open}
           icon={TriangleAlert}
           tone="orange"
-        />
-        <Metric
-          label="Availability"
-          value={percent(rows)}
-          icon={CheckCheck}
-          tone="green"
+          detail={open ? "Review incidents →" : "No active outages"}
+          href="#incidents"
         />
         <Metric
           label="Total checks"
@@ -197,26 +325,30 @@ export function Overview({ data }) {
           value={count(rows).toLocaleString()}
           icon={Clock3}
           tone="purple"
+          detail={
+            (
+              count(rows) - rows.reduce((n, r) => n + r.successes, 0)
+            ).toLocaleString() + " failed"
+          }
         />
       </div>
       <div className="split">
         <Chart rows={rows} />
-        <section className="panel">
-          <div className="row">
-            <h2>Recent activity</h2>
-            <a href="#activity" aria-label="View activity">
-              <ArrowUpRight size={18} />
-            </a>
-          </div>
-          <Events data={{ events: events.slice(0, 4) }} compact />
-        </section>
+        <Breakdown monitors={monitors} />
       </div>
-      <section className="panel">
+      <section className="panel endpoints">
         <div className="row">
           <h2>Endpoint health</h2>
           <a href="#monitors">Manage monitors →</a>
         </div>
         <div id="health">
+          <div className="service headings">
+            <span>Monitor</span>
+            <span>Status</span>
+            <span>Availability</span>
+            <span>Check history · 24h</span>
+            <span>Latency</span>
+          </div>
           {monitors.map((m) => (
             <div key={m.id} className="service">
               <div>
@@ -227,16 +359,29 @@ export function Overview({ data }) {
               <span>
                 {m.availability == null
                   ? "No samples"
-                  : m.availability + "% available"}
+                  : m.availability.toFixed(2) + "%"}
               </span>
-              <span>{m.latency == null ? "—" : m.latency + " ms"}</span>
-              <small>
-                {m.checked_at ? time(m.checked_at) : "Awaiting check"}
-              </small>
+              <Timeline slots={slots.get(m.id)} now={data.sampledAt} />
+              <span
+                title={m.checked_at ? date(m.checked_at) : "Awaiting check"}
+              >
+                {m.latency == null ? "—" : m.latency.toLocaleString() + " ms"}
+              </span>
             </div>
           ))}
-          {!monitors.length && <p>Add or restore a monitor to begin.</p>}
+          {!monitors.length && <p>No monitors for this source.</p>}
         </div>
+        <small className="key">
+          Green means all checks passed. Red means at least one failed. Gray
+          means no checks.
+        </small>
+      </section>
+      <section className="panel">
+        <div className="row">
+          <h2>Workspace activity</h2>
+          <a href="#activity">View all →</a>
+        </div>
+        <Events data={{ events: data.events.slice(0, 4) }} compact />
       </section>
     </>
   );
@@ -359,6 +504,10 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
       await load();
     });
   }
+  useEffect(() => {
+    if (selected && checks !== undefined)
+      document.getElementById("history")?.scrollIntoView({ block: "nearest" });
+  }, [history, checks !== undefined]);
   return (
     <>
       {!readOnly && (

@@ -92,6 +92,13 @@ export function openStore(path, demo = false) {
   function dashboard(now = Date.now()) {
     const since = now - 86400000;
     return {
+      sampledAt: now,
+      buckets: db.prepare(`
+        SELECT monitor_id, min(23, CAST((at - ?) / 3600000 AS INTEGER)) AS slot,
+          COUNT(*) AS samples, SUM(ok) AS successes
+        FROM checks WHERE at >= ? AND at <= ?
+        GROUP BY monitor_id, slot ORDER BY monitor_id, slot
+      `).all(since, since, now),
       archived: db.prepare('SELECT * FROM monitors WHERE archived=1 ORDER BY id DESC').all(),
       monitors: db.prepare(`
         SELECT m.*, (SELECT latency FROM checks WHERE monitor_id=m.id ORDER BY id DESC LIMIT 1) AS latency,

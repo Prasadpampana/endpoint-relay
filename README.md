@@ -18,6 +18,12 @@ npm start
 
 Open http://127.0.0.1:3000. The start script runs Vite before starting Express. For frontend changes, run `npm run build` and reload the browser. Server changes require a restart.
 
+## Read the overview
+
+Select **Live HTTPS** to exclude simulations from the metrics, response chart, status ring and endpoint list. Workspace activity always includes both sources. The chart shows hourly means for hours with samples. Hover or use the arrow keys to inspect a point.
+
+Each strip runs from 24 hours ago on the left to now on the right. A red block means at least one check failed in that hour. A single failure can turn a block red without opening an incident. Gray hours have no samples and do not reduce availability. Archived monitors retain historical checks in reporting.
+
 ## Walk through an outage
 
 1. Choose **Create workspace**. Enter a workspace name, email and a password of at least 12 characters. Check **Include 24 hours of simulated service data**.
