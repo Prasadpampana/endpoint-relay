@@ -21,7 +21,7 @@ function workspace(database, hosts, check, demo = false) {
     return pending;
   }
 
-  async function handle(req, send, fail, limit = Infinity) {
+  async function handle(req, send, fail, limit = Infinity, canWrite = () => true) {
     const path = req.url;
     const method = req.method;
     if (method === 'GET' && path === '/api/dashboard') return send(200, {...dashboard(), allowedHosts:[...hosts].sort()});
@@ -43,24 +43,29 @@ function workspace(database, hosts, check, demo = false) {
       return send(200,{id,archived:!restoring});
     }
     if ((method === 'POST' && path === '/api/monitors') || (method === 'PATCH' && settings)) {
-      if (req.headers['content-type'] !== 'application/json') return fail(415, 'Use application/json');
+      if (!req.is('application/json')) return fail(415, 'Use application/json');
       let raw = '';
+      req.setEncoding('utf8');
       for await (const chunk of req) {
         raw += chunk;
         if (raw.length > 8192) return fail(413, 'Body too large');
       }
       let input;
       try { input = JSON.parse(raw); } catch { return fail(400, 'Invalid JSON'); }
+      if (!canWrite()) return fail(403,'Access changed. Refresh your workspace.');
       const current = settings && db.prepare('SELECT * FROM monitors WHERE id=? AND archived=0').get(Number(settings[1]));
       if (settings && !current) return fail(404,'Monitor missing');
-      if (!input || typeof input !== 'object' || !Object.keys(input).length ||
-          Object.keys(input).some(key => !['name','interval','url'].includes(key))) return fail(400,'Invalid monitor fields');
+      const simulated = !settings && input?.simulated === true;
+      const fields = simulated ? ['name','simulated'] : ['name','interval','url'];
+      if (!input || Array.isArray(input) || typeof input !== 'object' || !Object.keys(input).length ||
+          Object.keys(input).some(key => !fields.includes(key))) return fail(400,'Invalid monitor fields');
       const name = input.name === undefined ? current?.name : typeof input.name === 'string' ? input.name.trim() : '';
       const url = parseTarget(input?.url, hosts);
       const interval = input.interval === undefined ? current?.interval ?? 60 : input.interval;
-      if (!name || name.length > 80 || (!settings && !url) || !Number.isInteger(interval) || interval < 30 || interval > 86400) {
-        return fail(400, 'Supply a name, authorized HTTPS URL and interval between 30 and 86400 seconds');
-      }
+      if (!name || name.length > 80) return fail(400,'Enter a monitor name of 1 to 80 characters.');
+      if (!Number.isInteger(interval) || interval < 30 || interval > 86400) return fail(400,'Use a whole number of seconds between 30 and 86400.');
+      if (!settings && !simulated && !url) return fail(400,'Use an allowed HTTPS host without credentials, custom port, query or fragment.');
+      if (simulated) return send(201,db.prepare('INSERT INTO monitors(name,interval) VALUES(?,60) RETURNING id').get(name));
       if (settings) {
         if ('url' in input && (!current.url || !url)) return fail(400,'Use an allowed HTTPS endpoint');
         const target = url?.href ?? current.url;
@@ -93,7 +98,7 @@ function workspace(database, hosts, check, demo = false) {
           if (running.has(monitor.id)) return fail(409, 'Check in progress');
           db.prepare('UPDATE monitors SET enabled=? WHERE id=?').run(Number(action === 'resume'), monitor.id);
         } else if (action === 'run') {
-          if (!(await run(monitor))) return fail(409, 'Check unavailable');
+          if (!(await run(monitor))) return fail(409, 'Check unavailable. Resume the HTTPS monitor or wait for the current check to finish.');
         } else if (action === 'pass' || action === 'fail') {
           if (monitor.url || !monitor.enabled) return fail(409, 'Simulation unavailable');
           record(monitor.id, {ok: action === 'pass', latency: 0, detail: 'Simulation'});
@@ -149,6 +154,7 @@ export function createApp({token, database=':memory:', directory, hosts=new Set(
     }
     next();
   });
+  app.get('/api/features', (req,res)=>res.json({email:Boolean(users?.service.emailEnabled)}));
   app.get('/healthz', (req,res) => {
     try {
       users?.ready();
@@ -192,7 +198,10 @@ export function createApp({token, database=':memory:', directory, hosts=new Set(
       if (method !== 'GET' && user.role === 'viewer') return fail(403,'Read-only access');
       const paid = ['active','trialing'].includes(users.service.subscription(user.team)?.status);
       const limit = users.service.billingEnabled ? (paid ? 50 : 3) : Infinity;
-      return await spaces.get(user.team).handle(req,send,fail,limit);
+      return await spaces.get(user.team).handle(req,send,fail,limit,()=>{
+        const current=users.identity(req);
+        return current?.id===user.id && current.team===user.team && current.role!=='viewer';
+      });
     } catch (error) {
       console.error('API request failed');
       return fail(500, 'Request failed');

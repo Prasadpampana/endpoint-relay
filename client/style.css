@@ -769,3 +769,47 @@ meter {
     flex-basis: 100%;
   }
 }
+
+.workspace-page {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.feedback {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 2;
+  background: white;
+  box-shadow: 0 3px 16px #14203c1a;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  margin-bottom: 1rem;
+  padding: 0.5rem;
+}
+.feedback p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.feedback [role="status"] {
+  color: #126849;
+  padding: 0.5rem;
+}
+#add label:has(input[name="url"]) {
+  flex-grow: 2;
+}
+#monitors article p {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+#monitors article .actions {
+  margin-top: auto;
+  padding-top: 1rem;
+}
+#history {
+  scroll-margin-top: 6rem;
+}

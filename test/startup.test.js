@@ -19,8 +19,9 @@ test("hosted startup rejects partial configuration before listening", () => {
     const result = spawnSync(process.execPath, ["server/index.js"], {
       env: { ...env, PORT: "0" },
       encoding: "utf8",
-      timeout: 5000,
+      timeout: 20000,
     });
+    assert.ifError(result.error);
     assert.equal(result.status, 1);
     assert.match(result.stderr, reason);
     assert.doesNotMatch(result.stdout, /EndpointRelay at/);

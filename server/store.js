@@ -101,7 +101,7 @@ export function openStore(path, demo = false) {
       `).all(since, since, now),
       archived: db.prepare('SELECT * FROM monitors WHERE archived=1 ORDER BY id DESC').all(),
       monitors: db.prepare(`
-        SELECT m.*, (SELECT latency FROM checks WHERE monitor_id=m.id ORDER BY id DESC LIMIT 1) AS latency,
+        SELECT m.*, CASE WHEN m.checked_at IS NOT NULL THEN (SELECT latency FROM checks WHERE monitor_id=m.id ORDER BY id DESC LIMIT 1) END AS latency,
           (SELECT ROUND(100 * AVG(ok), 2) FROM checks WHERE monitor_id = m.id AND at >= ?) AS availability
         FROM monitors m WHERE archived=0 ORDER BY id
       `).all(since),

@@ -25,6 +25,7 @@ test('monitor CRUD preserves history and rejects invalid or conflicting changes'
   const {id} = await api('monitors','POST',{name:'Orders',url:'https://example.com/'},201);
   const path = 'monitors/'+id;
   assert.equal((await api(path)).interval,60);
+  await api(path,'PATCH',{name:['Orders']},400);
   await api(path+'/run','POST');
   await api(path+'/pause','POST');
   await api(path,'PATCH',{interval:90});
@@ -37,6 +38,7 @@ test('monitor CRUD preserves history and rejects invalid or conflicting changes'
   assert.equal(updated.url,'https://example.com/status');
   assert.equal(updated.interval,90);
   assert.equal(updated.checked_at,null);
+  assert.equal((await api('dashboard')).monitors.find(m=>m.id===id).latency,null);
   assert.equal(updated.status,'pending');
   await api(path,'DELETE');
   await api(path,'GET',undefined,404);
@@ -77,4 +79,35 @@ test('in-flight checks block deletion and target replacement',async t=>{
     await pending;
   }
   assert.equal((await api(path+'/checks')).length,1);
+});
+
+test('manual monitors support full lifecycle and reject mixed live settings', async t=>{
+  const api=await start(t,()=>assert.fail('Manual monitors cannot contact the network'));
+  for (const data of [{name:' ' ,simulated:true},{name:'Mixed',simulated:true,url:'https://example.com/'},{name:'Manual',simulated:'true'},{name:'Manual',simulated:true,interval:50}]) {
+    await api('monitors','POST',data,400);
+  }
+  const {id}=await api('monitors','POST',{name:' Manual QA ',simulated:true},201);
+  const path='monitors/'+id;
+  assert.equal((await api(path)).name,'Manual QA');
+  await api(path+'/run','POST',undefined,409);
+  await api(path+'/pause','POST');
+  await api(path+'/fail','POST',undefined,409);
+  await api(path+'/resume','POST');
+  await api(path,'PATCH',{name:'Updated'});
+  for(const action of ['fail','fail','fail','fail']) await api(path+'/'+action,'POST');
+  const tickets=(await api('dashboard')).incidents;
+  assert.equal(tickets.length,1);
+  const ack='incidents/'+tickets[0].id+'/acknowledge';
+  await api(ack,'POST');
+  await api(ack,'POST');
+  await api(path+'/pass','POST');
+  await api(path,'DELETE',undefined,409);
+  await api(path+'/pass','POST');
+  await api(ack,'POST',undefined,404);
+  await api(path,'DELETE');
+  await api(path+'/checks','GET',undefined,404);
+  await api(path+'/restore','POST');
+  assert.equal((await api(path)).enabled,0);
+  assert.equal((await api(path)).name,'Updated');
+  assert.equal((await api(path+'/checks')).length,6);
 });

@@ -25,8 +25,14 @@ test('workspace boundaries, invite consumption, access removal and session revoc
   }
   try {
     assert.equal((await fetch(origin+'/healthz')).status,200);
+    await api('register','',{email:'a@example.test',workspace:{},password},400);
+    await api('register','',{email:'a@example.test',workspace:'QA',invite:'',password},400);
     const a = await api('register','',{email:'a@example.test',workspace:'A',password});
     await api('billing',a,{action:'checkout'},503);
+    assert.ok(a.startsWith('relay_'+server.address().port+'='));
+    await api('team',a,{remove:'2'},400);
+    await api('team',a,{remove:1},404);
+    await api('register','',{email:'a@example.test',workspace:'Duplicate',password},409);
     const b = await api('register','',{email:'b@example.test',workspace:'B',password});
     for (let n=0;n<3;n++) await api('monitors/1/fail',a,{});
     assert.equal((await api('dashboard',a)).incidents.length,1);
@@ -38,6 +44,7 @@ test('workspace boundaries, invite consumption, access removal and session revoc
     await api('register','',{email:'reuse@example.test',password,invite},400);
     assert.equal((await api('dashboard',viewer)).incidents.length,1);
     await api('monitors/1/pass',viewer,{},403);
+    await api('monitors',viewer,{name:'Blocked',simulated:true},403);
     await api('team',viewer,{role:'operator'},403);
     const id = (await api('me',viewer)).id;
     await api('team',b,{member:id,role:'operator'},404);

@@ -9,6 +9,24 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+if not exist "runtime\node.exe" if exist "client\main.jsx" (
+  if not exist "node_modules\vite\bin\vite.js" (
+    echo Source dependencies are missing. Use the extracted portable Windows package.
+    pause
+    exit /b 1
+  )
+  "%runtime%" node_modules\vite\bin\vite.js build
+  if errorlevel 1 (
+    echo Could not build the dashboard. Check the errors above.
+    pause
+    exit /b 1
+  )
+)
+if not exist "dist\index.html" (
+  echo Dashboard files missing. Extract the entire Windows ZIP before starting EndpointRelay.
+  pause
+  exit /b 1
+)
 "%runtime%" server\index.js --open %*
 if errorlevel 1 pause
 popd

@@ -22,8 +22,15 @@ export function accounts(directory, provision, config, request) {
   const service = services(db,config,request);
   for (const row of db.prepare('SELECT id FROM teams').all()) provision(row.id);
   const attempts = new Map();
+  // Loopback apps on different ports share the browser's host cookie jar.
+  const cookieName=req=>config.PUBLIC_ORIGIN ? 'relay' : 'relay_'+req.socket.localPort;
+  function sessionToken(req) {
+    const prefix=cookieName(req)+'=';
+    const token=req.headers.cookie?.split(/; */).find(c=>c.startsWith(prefix))?.slice(prefix.length);
+    return /^[a-f0-9]{64}$/.test(token||'') ? token : null;
+  }
   function identity(req) {
-    const token = /(?:^|; *)relay=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+    const token = sessionToken(req);
     if (!token) return null;
     return db.prepare(`SELECT u.id,u.team,u.role,u.email,t.name FROM users u
       JOIN sessions s ON u.id=s.user JOIN teams t ON u.team=t.id
@@ -41,9 +48,9 @@ export function accounts(directory, provision, config, request) {
     }
     if (req.method !== 'POST') return fail(405,'Use POST');
     const cookie = (token, seconds) => res.setHeader('Set-Cookie',
-      'relay=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + seconds + (secure ? '; Secure' : ''));
+      cookieName(req)+'=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + seconds + (secure ? '; Secure' : ''));
     if (path === '/api/logout') {
-      const token = /(?:^|; *)relay=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1];
+      const token = sessionToken(req);
       if (token) db.prepare('DELETE FROM sessions WHERE digest=?').run(hash(token));
       cookie('',0);
       return send(200,{ok:true});
@@ -56,15 +63,17 @@ export function accounts(directory, provision, config, request) {
     }
     let data;
     try { data = JSON.parse(raw); } catch { return fail(400,'Invalid JSON'); }
-    if (!data || typeof data !== 'object') return fail(400,'Invalid request');
+    if (!data || Array.isArray(data) || typeof data !== 'object') return fail(400,'Invalid request');
     if (path === '/api/billing') return service.billing(identity(req),data.action,send,fail);
     if (path === '/api/team') {
       const owner = identity(req);
       if (owner?.role !== 'owner') return fail(403,'Owner access required');
-      if (data.remove) {
+      if ('remove' in data) {
+        if (!Number.isSafeInteger(data.remove) || data.remove<1 || Object.keys(data).length!==1) return fail(400,'Invalid member');
         const result = db.prepare("DELETE FROM users WHERE team=? AND id=? AND role!='owner'").run(owner.team,Number(data.remove));
         return result.changes ? send(200,{ok:true}) : fail(404,'Member missing');
       }
+      if (Object.keys(data).some(k=>!['role','member'].includes(k))) return fail(400,'Invalid team fields');
       if (!['operator','viewer'].includes(data.role)) return fail(400,'Choose an operator or viewer');
       if ('member' in data) {
         if (!Number.isSafeInteger(data.member)) return fail(400,'Invalid member');
@@ -76,7 +85,7 @@ export function accounts(directory, provision, config, request) {
       db.prepare('INSERT INTO invites VALUES(?,?,?,?)').run(hash(invite),owner.team,data.role,Date.now()+86400000);
       return send(201,{invite});
     }
-    const email = String(data.email || '').trim().toLowerCase();
+    const email = typeof data.email==='string' ? data.email.trim().toLowerCase() : '';
     const now = Date.now();
     for (const [key, entry] of attempts) if (entry.until <= now) attempts.delete(key);
     const key = req.socket.remoteAddress;
@@ -107,7 +116,9 @@ export function accounts(directory, provision, config, request) {
       id = existing.id;
       if (!db.prepare('SELECT id FROM users WHERE id=? AND digest=?').get(id,existing.digest)) return fail(401,'Sign in again');
     } else {
-      const name = String(data.workspace || '').trim();
+      if ('invite' in data && (typeof data.invite!=='string' || !data.invite.trim() || 'workspace' in data || 'demo' in data)) return fail(400,'Use an invitation code without workspace settings.');
+      if ('demo' in data && typeof data.demo!=='boolean') return fail(400,'Invalid demo option');
+      const name = typeof data.workspace==='string' ? data.workspace.trim() : '';
       const invite = data.invite && db.prepare('SELECT * FROM invites WHERE digest=? AND expires>?')
         .get(hash(String(data.invite).trim()),Date.now());
       if (data.invite && !invite) return fail(400,'Invitation invalid or expired');

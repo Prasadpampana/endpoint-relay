@@ -28,6 +28,17 @@ Select **Live HTTPS** to exclude simulations from the metrics, response chart, s
 
 Each strip runs from 24 hours ago on the left to now on the right. A red block means at least one check failed in that hour. A single failure can turn a block red without opening an incident. Gray hours have no samples and do not reduce availability. Archived monitors retain historical checks in reporting.
 
+## Test a monitor on Windows
+
+Extract the portable ZIP to a separate folder. Each folder has its own data directory. Keep the terminal open and use the URL it prints. Local logins are scoped to the launcher port. Sign in again when the port changes.
+
+1. In **Monitors**, select **Live HTTPS** and enter an authorized URL such as `https://example.com/` if listed. Use a whole number between 30 and 86400 seconds. Choose **Manual simulation** for offline checks.
+2. Open **History** to see results. Use **Run check** for HTTPS or the pass and fail buttons for a simulation. Network errors count as failures.
+3. **Settings** lets you rename a monitor or edit its live target and interval. Changing the URL clears current status and latency. Earlier history and availability stay with the monitor.
+4. **Archive** retains history. Expand **Archived monitors**, select **Restore** and then **Resume**. Active incidents must recover before archiving or replacing the target.
+
+Local mode does not send email or offer checkout. To require a real HTTP 200 during browser tests, set `REQUIRE_LIVE_PROBE=1` in a network-enabled test environment.
+
 ## Walk through an outage
 
 1. Choose **Create workspace**. Enter a workspace name, email and a password of at least 12 characters. Check **Include 24 hours of simulated service data**.

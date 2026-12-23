@@ -57,7 +57,7 @@ const actions = {
   reset: "Set new password",
   verify: "Verify email",
 };
-function Access({ run, api, load, error, busy }) {
+function Access({ run, api, load, error, busy, emailEnabled, clearError }) {
   const [mode, setMode] = useState(purpose || "login");
   const [notice, setNotice] = useState("");
   function submit(e) {
@@ -121,7 +121,7 @@ function Access({ run, api, load, error, busy }) {
         </div>
         <small>Monitor. Detect. Automate. Resolve.</small>
       </section>
-      <form onSubmit={submit}>
+      <form onSubmit={submit} key={mode}>
         <h2>{actions[mode]}</h2>
         <label>
           Action
@@ -129,6 +129,7 @@ function Access({ run, api, load, error, busy }) {
             id="mode"
             value={mode}
             onChange={(e) => {
+              clearError();
               setMode(e.target.value);
               setNotice("");
             }}
@@ -136,8 +137,9 @@ function Access({ run, api, load, error, busy }) {
             {Object.entries(actions)
               .filter(
                 ([key]) =>
-                  !["reset", "verify"].includes(key) ||
-                  (key === purpose && params.has(key)),
+                  (emailEnabled || !["forgot", "resend"].includes(key)) &&
+                  (!["reset", "verify"].includes(key) ||
+                    (key === purpose && params.has(key))),
               )
               .map(([key, label]) => (
                 <option key={key} value={key}>
@@ -146,6 +148,12 @@ function Access({ run, api, load, error, busy }) {
               ))}
           </select>
         </label>
+        {emailEnabled === false && (
+          <small>
+            Local workspace · Email verification and password recovery are
+            unavailable on this installation.
+          </small>
+        )}
         {mode === "create" && (
           <>
             <label>
@@ -206,10 +214,26 @@ function Access({ run, api, load, error, busy }) {
         </button>
         {mode === "login" && (
           <>
-            <button type="button" onClick={() => setMode("forgot")}>
-              Forgot password?
-            </button>
-            <button type="button" onClick={() => setMode("create")}>
+            {emailEnabled && (
+              <button
+                type="button"
+                onClick={() => {
+                  clearError();
+                  setNotice("");
+                  setMode("forgot");
+                }}
+              >
+                Forgot password?
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                clearError();
+                setNotice("");
+                setMode("create");
+              }}
+            >
               Create a workspace
             </button>
           </>
@@ -224,6 +248,8 @@ function App() {
     [busy, setBusy] = useState(false),
     [menu, setMenu] = useState(false);
   const [route, setRoute] = useState(location.hash.slice(1));
+  const [emailEnabled, setEmailEnabled] = useState(null);
+  const [notice, setNotice] = useState("");
   const lock = useRef(false),
     userId = useRef(null);
   async function api(path, method = "GET", body) {
@@ -233,12 +259,21 @@ function App() {
       method,
       headers,
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30000),
+    }).catch(() => {
+      throw Error(
+        "Connection interrupted. Refresh to check the latest state before retrying.",
+      );
     });
     if (res.status === 401 && userId.current) {
       location.reload();
       throw Error("Session expired");
     }
-    const result = await res.json();
+    const result = await res.json().catch(() => {
+      throw Error(
+        "Unexpected server response. Check the launcher and refresh.",
+      );
+    });
     if (!res.ok) throw Error(result.error || "Request failed");
     return result;
   }
@@ -269,11 +304,20 @@ function App() {
     ]);
     setData({ ...dashboard, user, events, members, updated: Date.now() });
   }
-  async function run(fn) {
-    if (lock.current) return;
+  async function run(fn, background = false) {
+    if (lock.current) {
+      if (!background)
+        setError(
+          "An update is in progress. Please try again when it finishes.",
+        );
+      return;
+    }
     lock.current = true;
-    setBusy(true);
-    setError("");
+    if (!background) setBusy(true);
+    if (!background) {
+      setError("");
+      setNotice("");
+    }
     try {
       await fn();
     } catch (err) {
@@ -283,18 +327,23 @@ function App() {
       setBusy(false);
     }
   }
-  const change = (path, method = "POST", body) =>
+  const change = (path, method = "POST", body, message) =>
     run(async () => {
       await api(path, method, body);
+      if (message) setNotice(message);
       await load();
     });
   useEffect(() => {
+    api("features")
+      .then((r) => setEmailEnabled(r.email))
+      .catch(() => setEmailEnabled(false));
     if (!purpose) run(load);
     function navigate() {
       if (/^#(verify=|reset=|billing-return$)/.test(location.hash)) {
         location.reload();
         return;
       }
+      setNotice("");
       setRoute(location.hash.slice(1));
       setMenu(false);
       setError("");
@@ -307,14 +356,27 @@ function App() {
         !document.hidden &&
         !document.querySelector("dialog[open]")
       )
-        run(load);
+        run(load, true);
     }, 15000);
     return () => {
       clearInterval(timer);
       window.removeEventListener("hashchange", navigate);
     };
   }, []);
-  if (!data) return <Access {...{ api, load, run, error, busy }} />;
+  if (!data)
+    return (
+      <Access
+        {...{
+          api,
+          load,
+          run,
+          error,
+          busy,
+          emailEnabled,
+          clearError: () => setError(""),
+        }}
+      />
+    );
   const { user } = data;
   const active =
     Object.hasOwn(pages, route) &&
@@ -394,19 +456,34 @@ function App() {
             Refresh
           </button>
         </header>
-        {error && <p role="alert">{error}</p>}
-        <Page
-          key={active}
-          {...{
-            data,
-            api,
-            run,
-            load,
-            change,
-            busy,
-            readOnly: user.role === "viewer",
-          }}
-        />
+        {(error || notice) && (
+          <div className="feedback">
+            <p role={error ? "alert" : "status"}>{error || notice}</p>
+            <button
+              onClick={() => {
+                setError("");
+                setNotice("");
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+        <fieldset className="workspace-page" disabled={busy}>
+          <Page
+            key={active}
+            {...{
+              data,
+              api,
+              run,
+              load,
+              change,
+              busy,
+              setNotice,
+              readOnly: user.role === "viewer",
+            }}
+          />
+        </fieldset>
       </main>
     </div>
   );

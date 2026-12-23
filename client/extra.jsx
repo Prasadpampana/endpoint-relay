@@ -32,13 +32,26 @@ export function Incidents({ data, change, readOnly }) {
                 {status(i)}
               </span>
             </div>
+            {!i.resolved_at && (
+              <p>
+                Two consecutive successful checks resolve this incident.{" "}
+                <a href="#monitors">Inspect monitors</a>
+              </p>
+            )}
             <p>Opened {date(i.opened_at)}</p>
             {i.acknowledged_at && <p>Acknowledged {date(i.acknowledged_at)}</p>}
             {i.resolved_at && <p>Resolved {date(i.resolved_at)}</p>}
             {!readOnly && status(i) === "Open" && (
               <button
                 className="primary"
-                onClick={() => change("incidents/" + i.id + "/acknowledge")}
+                onClick={() =>
+                  change(
+                    "incidents/" + i.id + "/acknowledge",
+                    "POST",
+                    undefined,
+                    "Incident #" + i.id + " acknowledged.",
+                  )
+                }
               >
                 Acknowledge
               </button>
@@ -155,7 +168,12 @@ export function Team({ data, api, run, change }) {
                 <div className="actions">
                   <button
                     onClick={() =>
-                      change("team", "POST", { member: m.id, role })
+                      change(
+                        "team",
+                        "POST",
+                        { member: m.id, role },
+                        "Member role updated.",
+                      )
                     }
                   >
                     Make {role}
@@ -164,7 +182,12 @@ export function Team({ data, api, run, change }) {
                     className="danger"
                     onClick={() => {
                       if (confirm("Remove access for " + m.email + "?"))
-                        change("team", "POST", { remove: m.id });
+                        change(
+                          "team",
+                          "POST",
+                          { remove: m.id },
+                          "Member access removed.",
+                        );
                     }}
                   >
                     Remove access

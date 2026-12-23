@@ -407,6 +407,7 @@ export function Events({ data, compact = false }) {
 
 function Editor({ monitor, close, save }) {
   const dialog = useRef(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     dialog.current.showModal();
@@ -416,11 +417,14 @@ function Editor({ monitor, close, save }) {
       <form
         onSubmit={async (e) => {
           e.preventDefault();
+          if (saving) return;
+          setSaving(true);
           const fields = Object.fromEntries(new FormData(e.currentTarget));
-          fields.interval = Number(fields.interval);
+          if (monitor.url) fields.interval = Number(fields.interval);
           try {
             await save(fields);
           } catch (err) {
+            setSaving(false);
             setError(err.message);
           }
         }}
@@ -441,17 +445,19 @@ function Editor({ monitor, close, save }) {
             <input name="url" type="url" defaultValue={monitor.url} required />
           </label>
         )}
-        <label>
-          Interval (seconds)
-          <input
-            name="interval"
-            defaultValue={monitor.interval}
-            type="number"
-            min="30"
-            max="86400"
-            required
-          />
-        </label>
+        {monitor.url && (
+          <label>
+            Interval (seconds)
+            <input
+              name="interval"
+              defaultValue={monitor.interval}
+              type="number"
+              min="30"
+              max="86400"
+              required
+            />
+          </label>
+        )}
         {error && (
           <p id="edit-error" role="alert">
             {error}
@@ -461,13 +467,24 @@ function Editor({ monitor, close, save }) {
           <button type="button" onClick={close}>
             Cancel
           </button>
-          <button className="primary">Save settings</button>
+          <button className="primary" disabled={saving}>
+            Save settings
+          </button>
         </div>
       </form>
     </dialog>
   );
 }
-export function Monitors({ data, api, change, run, load, readOnly }) {
+export function Monitors({
+  data,
+  api,
+  change,
+  run,
+  load,
+  readOnly,
+  setNotice,
+}) {
+  const [manual, setManual] = useState(false);
   const [search, setSearch] = useState(""),
     [edit, setEdit] = useState(null),
     [history, setHistory] = useState(null),
@@ -475,6 +492,10 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
   const selected = data.monitors.find((m) => m.id === history);
   useEffect(() => {
     let active = true;
+    if (!selected && history !== null) {
+      setHistory(null);
+      setChecks(undefined);
+    }
     if (selected)
       api("monitors/" + selected.id + "/checks")
         .then((rows) => {
@@ -486,7 +507,7 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
     return () => {
       active = false;
     };
-  }, [selected]);
+  }, [selected, history]);
   const visible = data.monitors.filter((m) =>
     (m.name + " " + (m.url || "Simulation"))
       .toLowerCase()
@@ -496,9 +517,17 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
     e.preventDefault();
     const form = e.currentTarget;
     const body = Object.fromEntries(new FormData(form));
-    body.interval = Number(body.interval);
+    if (manual) body.simulated = true;
+    else body.interval = Number(body.interval);
     run(async () => {
       await api("monitors", "POST", body);
+      setNotice(
+        body.name.trim() +
+          " added. " +
+          (manual
+            ? "Use Simulate pass or Simulate fail."
+            : "The first check is scheduled."),
+      );
       form.reset();
       setSearch("");
       await load();
@@ -513,6 +542,16 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
       {!readOnly && (
         <form className="panel inline" id="add" onSubmit={add}>
           <label>
+            Check type
+            <select
+              value={manual ? "manual" : "https"}
+              onChange={(e) => setManual(e.target.value === "manual")}
+            >
+              <option value="https">Live HTTPS</option>
+              <option value="manual">Manual simulation</option>
+            </select>
+          </label>
+          <label>
             Name
             <input
               name="name"
@@ -521,32 +560,39 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
               placeholder="Orders API"
             />
           </label>
-          <label>
-            Authorized HTTPS URL
-            <input
-              name="url"
-              type="url"
-              placeholder="https://example.com/"
-              required
-            />
-          </label>
-          <label>
-            Interval (seconds)
-            <input
-              type="number"
-              min="30"
-              max="86400"
-              name="interval"
-              defaultValue="60"
-              required
-            />
-          </label>
+          {!manual && (
+            <>
+              <label>
+                Authorized HTTPS URL
+                <input
+                  name="url"
+                  type="url"
+                  placeholder="https://example.com/"
+                  required
+                />
+              </label>
+              <label>
+                Interval (seconds)
+                <input
+                  type="number"
+                  min="30"
+                  max="86400"
+                  name="interval"
+                  defaultValue="60"
+                  required
+                />
+              </label>
+            </>
+          )}
           <button className="primary">
             <Plus size={16} />
             Add monitor
           </button>
           <small>
-            Allowed hosts: {data.allowedHosts.join(", ") || "None configured"}
+            {manual
+              ? "Manual checks only. Three consecutive failures open an incident. Two consecutive passes resolve it."
+              : "Allowed hosts: " +
+                (data.allowedHosts.join(", ") || "None configured")}
           </small>
         </form>
       )}
@@ -567,7 +613,26 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
         {visible.map((m) => {
           const path = "monitors/" + m.id;
           const action = (label, cmd) => (
-            <button onClick={() => change(path + "/" + cmd)}>{label}</button>
+            <button
+              onClick={() =>
+                change(
+                  path + "/" + cmd,
+                  "POST",
+                  undefined,
+                  m.name +
+                    " · " +
+                    {
+                      pause: "Paused",
+                      resume: "Resumed",
+                      pass: "Pass recorded",
+                      fail: "Failure recorded",
+                      run: "Check completed. Open History for the result.",
+                    }[cmd],
+                )
+              }
+            >
+              {label}
+            </button>
           );
           return (
             <article className="panel" key={m.id}>
@@ -580,7 +645,17 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
                 {m.availability == null
                   ? "No samples"
                   : m.availability + "% available"}
-                {m.url ? " · Every " + m.interval + "s" : ""}
+                {m.url ? " · Every " + m.interval + "s" : " · Manual checks"}
+                {m.status === "outage" && (
+                  <>
+                    <br />
+                    Active incident ·{" "}
+                    {m.enabled
+                      ? "Two consecutive passes required for recovery."
+                      : "Resume checks to recover."}{" "}
+                    <a href="#incidents">View incidents</a>
+                  </>
+                )}
               </p>
               <div className="actions">
                 {!readOnly && (
@@ -602,6 +677,10 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
                 )}
                 <button
                   onClick={() => {
+                    if (history === m.id)
+                      document
+                        .getElementById("history")
+                        ?.scrollIntoView({ block: "nearest" });
                     if (history !== m.id) {
                       setChecks(undefined);
                       setHistory(m.id);
@@ -621,7 +700,13 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
                             "? Its history will be retained.",
                         )
                       )
-                        change(path, "DELETE");
+                        change(
+                          path,
+                          "DELETE",
+                          undefined,
+                          m.name +
+                            " archived. Restore it from Archived monitors.",
+                        );
                     }}
                   >
                     Archive
@@ -664,7 +749,15 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
                 <button
                   onClick={() => {
                     setSearch("");
-                    change("monitors/" + m.id + "/restore");
+                    setHistory(null);
+                    setChecks(undefined);
+                    change(
+                      "monitors/" + m.id + "/restore",
+                      "POST",
+                      undefined,
+                      m.name +
+                        " restored paused. Select Resume to enable checks.",
+                    );
                   }}
                 >
                   Restore
@@ -674,12 +767,13 @@ export function Monitors({ data, api, change, run, load, readOnly }) {
           ))}
         </details>
       )}
-      {edit && (
+      {edit && !readOnly && (
         <Editor
           monitor={edit}
           close={() => setEdit(null)}
           save={async (fields) => {
             await api("monitors/" + edit.id, "PATCH", fields);
+            setNotice("Monitor settings saved.");
             setEdit(null);
             setSearch("");
             await run(load);

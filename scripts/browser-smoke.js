@@ -20,12 +20,13 @@ try {
   }
   const command = windows ? 'cmd.exe' : process.execPath;
   const args = windows ? ['/d', '/c', 'call "Start EndpointRelay.cmd" --no-browser --stdio-lifetime'] : ['server/index.js', '--stdio-lifetime'];
+  const email = 'acceptance@example.test';
+  const password = 'acceptance-password-only';
+  async function launch() {
   server = spawn(command, args, {cwd:folder, windowsHide:true, windowsVerbatimArguments:windows,
     env:{...process.env, PORT:'0', ADMIN_TOKEN:'', DATA_DIR:join(folder,'data'), PUBLIC_ORIGIN:'', MONITOR_HOSTS:'example.com', RESEND_API_KEY:'', MAIL_FROM:'', STRIPE_SECRET_KEY:'', STRIPE_PRICE_ID:'', STRIPE_WEBHOOK_SECRET:''}, stdio:['pipe','pipe','inherit']});
   const lines = createInterface({input:server.stdout});
   let origin;
-  const email = 'acceptance@example.test';
-  const password = 'acceptance-password-only';
   const timeout = setTimeout(() => lines.close(), 20000);
   try {
     for await (const line of lines) {
@@ -34,6 +35,9 @@ try {
     }
   } finally { clearTimeout(timeout); }
   assert.ok(origin, 'Launcher must produce a local address and session credential');
+  return origin;
+  }
+  let origin=await launch();
   console.log('Launcher ready');
   browser = await chromium.launch({
     executablePath:process.env.CHROMIUM_PATH || undefined,
@@ -42,7 +46,10 @@ try {
   });
   await hostedSmoke(browser);
   const page = await browser.newPage();
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin);
+  await page.getByText(/Local workspace/).waitFor();
   assert.equal(await page.locator('.brand img').evaluate(image => image.naturalWidth > 0), true);
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password',{exact:true}).fill(password);
@@ -81,6 +88,10 @@ try {
     await click('Simulate fail');
     await page.waitForFunction((count) => document.querySelector('#monitors')?.previousElementSibling.textContent.includes(count + ' checks in 24h'), n);
   }
+  page.once('dialog',dialog=>dialog.accept());
+  await click('Archive');
+  await waitText('[role=alert]', 'Recover the active incident');
+  await click('Dismiss');
   await navigate('Incidents');
   await page.locator('#incidents article').first().waitFor();
   assert.equal(await page.locator('#incidents article').count(), 1);
@@ -149,6 +160,10 @@ try {
   await waitText('#monitors', '33.33%');
   const registration = page.locator('#add');
   await registration.getByLabel('Name', {exact:true}).fill('Public HTTPS check');
+  await registration.getByLabel('Authorized HTTPS URL').fill('https://localhost/');
+  await click('Add monitor');
+  await waitText('[role=alert]','allowed HTTPS');
+  assert.equal(await registration.getByLabel('Name',{exact:true}).inputValue(),'Public HTTPS check');
   await registration.getByLabel('Authorized HTTPS URL').fill('https://example.com/');
   await click('Add monitor');
   const live = page.locator('#monitors article').filter({hasText:'Public HTTPS check'});
@@ -160,6 +175,12 @@ try {
   await waitText('#history h2', 'Public HTTPS check');
   await page.locator('#checks li').first().filter({hasText:/Pass|Fail/}).waitFor();
   assert.doesNotMatch(await page.locator('#checks li').first().innerText(), /Simulation|No checks yet/);
+  if (process.env.REQUIRE_LIVE_PROBE==='1') {
+    await waitText('#checks li:first-child',/Pass.*HTTP 200/);
+    console.log('Scheduled HTTPS result verified in Chrome: HTTP 200');
+  }
+  await live.getByRole('button', {name:'Run check'}).click();
+  await page.locator('#checks li').nth(1).waitFor();
   await live.getByRole('button',{name:'Pause'}).click();
   await live.getByRole('button',{name:'Resume'}).waitFor();
   await live.getByRole('button',{name:'Settings'}).click();
@@ -179,12 +200,29 @@ try {
   page.once('dialog',dialog=>dialog.accept());
   await live.getByRole('button',{name:'Archive'}).click();
   await live.waitFor({state:'detached'});
-  await page.reload();
+  const stopped=once(server,'exit');
+  server.stdin.end();
+  await stopped;
+  origin=await launch();
+  await page.context().clearCookies();
+  await page.goto(origin);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password',{exact:true}).fill(password);
+  await click('Sign in');
+  await navigate('Team');
+  await waitText('#members',email);
+  assert.equal(await page.locator('#members article').count(),1);
+  await navigate('Incidents');
+  await waitText('#incidents','Resolved');
+  await navigate('Monitors');
+  await waitText('#monitors','Payments acceptance');
   await page.getByText('Archived monitors',{exact:true}).click();
   await click('Restore');
   await live.getByRole('button',{name:'Resume'}).waitFor();
   await live.getByRole('button',{name:'History'}).click();
   await waitText('#history h2','Public HTTPS check');
+  await waitText('#checks',/Pass|Fail/);
+  await waitText('#monitors','example.com/health');
   await page.setViewportSize({width:390,height:844});
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await page.setViewportSize({width:1280,height:900});
@@ -206,7 +244,20 @@ try {
   await click('Toggle navigation');
   await navigate('Incidents');
   await waitText('#incidents','Resolved');
-  console.log('Passed startup, launcher sign-in, incident lifecycle, history and manual sign-in.');
+  await page.setViewportSize({width:1280,height:900});
+  await navigate('Monitors');
+  await page.getByLabel('Check type').selectOption('manual');
+  await registration.getByLabel('Name',{exact:true}).fill('Manual QA');
+  await click('Add monitor');
+  const manual=page.locator('#monitors article').filter({hasText:'Manual QA'});
+  await manual.getByRole('button',{name:'Simulate pass'}).click();
+  await manual.getByRole('button',{name:'History'}).click();
+  await waitText('#checks','Pass');
+  await page.reload();
+  await manual.waitFor();
+  assert.deepEqual(errors,[]);
+  console.log('Passed launcher restart, persistent CRUD, manual checks, incident lifecycle, team, history and validation.');
+
 } finally {
   await browser?.close();
   if (server?.pid && server.exitCode === null) {
